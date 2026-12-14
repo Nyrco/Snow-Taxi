@@ -54,25 +54,9 @@ static func build(parent: Node3D) -> GPUParticles3D:
 	pm.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
 	snow.process_material = pm
 	var q := QuadMesh.new()
-	q.size = Vector2(0.1, 0.1)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.albedo_color = Color(0.92, 0.94, 1.0)
-	# flocon rond et doux plutôt qu'un carré
-	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
-	g.add_point(0.45, Color(1, 1, 1, 0.9))
-	var tex := GradientTexture2D.new()
-	tex.gradient = g
-	tex.fill = GradientTexture2D.FILL_RADIAL
-	tex.fill_from = Vector2(0.5, 0.5)
-	tex.fill_to = Vector2(1.0, 0.5)
-	tex.width = 32
-	tex.height = 32
-	m.albedo_texture = tex
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	q.size = Vector2(0.08, 0.08)
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/snowflake.gdshader")
 	q.material = m
 	snow.draw_pass_1 = q
 	parent.add_child(snow)

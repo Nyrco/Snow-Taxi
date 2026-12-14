@@ -5,6 +5,8 @@ const CarPhysics = preload("res://scripts/car_physics.gd")
 const City = preload("res://scripts/city.gd")
 const RideManager = preload("res://scripts/ride_manager.gd")
 const Passengers = preload("res://scripts/passengers.gd")
+const SnowCover = preload("res://scripts/snow_cover.gd")
+const Weather = preload("res://scripts/weather.gd")
 
 var failures := 0
 
@@ -22,6 +24,11 @@ func _init() -> void:
 	test_full_night()
 	test_no_boarding_while_moving()
 	test_choice_timeout()
+	test_wind()
+	test_cover_parked_engine_off()
+	test_cover_wipers()
+	test_cover_engine_on_and_driving()
+	test_cover_wind_side()
 	if failures == 0:
 		print("ALL TESTS PASSED")
 	else:
@@ -126,3 +133,70 @@ func test_choice_timeout() -> void:
 	check(said.has("q"), "la question est posée")
 	rm.update_logic(Vector3(999, 0, 999), 10.0, RideManager.CHOICE_TIMEOUT + 1.0)
 	check(said.has("ra"), "réponse par défaut après le délai")
+
+func _run_cover(c, seconds: float, engine_on: bool, speed: float, wipers: bool, wind_local := Vector3.ZERO) -> void:
+	var t := 0.0
+	while t < seconds:
+		c.update(0.1, engine_on, speed, wipers, wind_local)
+		t += 0.1
+
+func test_wind() -> void:
+	print("vent")
+	var w = Weather.new(42)
+	var max_s := 0.0
+	var min_s := 99.0
+	var bounded := true
+	for i in 3000:   # 300 s
+		w.update(0.1)
+		var s: float = w.wind.length()
+		max_s = maxf(max_s, s)
+		if i > 100:
+			min_s = minf(min_s, s)
+		if s > Weather.MAX_WIND + 0.01:
+			bounded = false
+	check(bounded, "le vent ne dépasse jamais MAX_WIND")
+	check(max_s > 1.5, "il y a des rafales (max %.2f m/s)" % max_s)
+	check(min_s < 0.8, "il y a des accalmies (min %.2f m/s)" % min_s)
+	check(is_equal_approx(w.wind.y, 0.0), "le vent est horizontal")
+
+func test_cover_parked_engine_off() -> void:
+	print("neige : garé moteur coupé")
+	var c = SnowCover.new()
+	_run_cover(c, 10.0, false, 0.0, false)
+	var after10: float = c.get_level("windshield")
+	check(after10 > 0.1 and after10 < 0.6, "après 10 s le pare-brise est partiellement couvert (%.2f)" % after10)
+	_run_cover(c, 50.0, false, 0.0, false)
+	for s in SnowCover.SURFACES:
+		check(c.get_level(s) >= 0.95, "après 60 s, %s est recouvert (%.2f)" % [s, c.get_level(s)])
+
+func test_cover_wipers() -> void:
+	print("neige : essuie-glaces")
+	var c = SnowCover.new()
+	_run_cover(c, 60.0, false, 0.0, false)
+	_run_cover(c, 3.0, false, 0.0, true)
+	check(c.get_level("windshield_wiped") > 0.9, "essuie-glaces sans moteur : rien ne bouge")
+	_run_cover(c, 3.0, true, 0.0, true)
+	check(c.get_level("windshield_wiped") < 0.1, "essuie-glaces moteur allumé : zone balayée nettoyée")
+	check(c.get_level("windshield") > 0.9, "les coins du pare-brise restent enneigés")
+	check(c.get_level("left") > 0.9, "les vitres latérales restent enneigées")
+
+func test_cover_engine_on_and_driving() -> void:
+	print("neige : moteur allumé / en roulant")
+	var c = SnowCover.new()
+	_run_cover(c, 60.0, false, 0.0, false)
+	_run_cover(c, 30.0, true, 0.0, false)
+	check(c.get_level("hood") < 0.9, "capot chaud moteur allumé : la neige fond (%.2f)" % c.get_level("hood"))
+	var c2 = SnowCover.new()
+	_run_cover(c2, 60.0, false, 0.0, false)
+	_run_cover(c2, 20.0, true, 20.0, false)
+	check(c2.get_level("hood") < 0.3, "à 72 km/h la neige s'envole du capot (%.2f)" % c2.get_level("hood"))
+	check(c2.get_level("left") < 0.5, "à 72 km/h les vitres latérales se dégagent (%.2f)" % c2.get_level("left"))
+	var c3 = SnowCover.new()
+	_run_cover(c3, 30.0, true, 15.0, false)
+	check(c3.get_level("windshield_wiped") > 0.2, "en roulant sans essuie-glaces, le pare-brise se couvre (%.2f)" % c3.get_level("windshield_wiped"))
+
+func test_cover_wind_side() -> void:
+	print("neige : côté exposé au vent")
+	var c = SnowCover.new()
+	_run_cover(c, 15.0, false, 0.0, false, Vector3(3.0, 0, 0))  # vent venant de la gauche, soufflant vers +x
+	check(c.get_level("left") > c.get_level("right") + 0.1, "la vitre au vent se couvre plus vite (G %.2f / D %.2f)" % [c.get_level("left"), c.get_level("right")])

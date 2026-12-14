@@ -10,6 +10,9 @@ const Passengers = preload("res://scripts/passengers.gd")
 const Figure = preload("res://scripts/passenger_figure.gd")
 const Hud = preload("res://scripts/hud.gd")
 const AudioScript = preload("res://scripts/audio.gd")
+const Weather = preload("res://scripts/weather.gd")
+
+const SNOW_FALL_SPEED := 2.4   # m/s, vitesse de chute moyenne des flocons
 
 const FLICKER_RADIUS := 60.0
 
@@ -20,6 +23,7 @@ var hud: CanvasLayer
 var audio: Node
 var snow: GPUParticles3D
 var beacon: Node3D
+var weather = Weather.new()
 var waiting_figure: Node3D
 var seated_figure: Node3D
 var _started := false
@@ -69,6 +73,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("engine"):
+		car.engine_on = not car.engine_on
+		audio.radio_burst(0.1)
+	elif event.is_action_pressed("wipers"):
+		car.wipers_on = not car.wipers_on
 	elif event.is_action_pressed("choice_1"):
 		rm.choose(0)
 	elif event.is_action_pressed("choice_2"):
@@ -77,9 +86,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_tree().reload_current_scene()
 
 func _process(delta: float) -> void:
-	var fwd: Vector3 = -car.global_transform.basis.z
-	snow.global_position = car.global_position + fwd * (8.0 + maxf(car.forward_speed, 0.0) * 0.8) + Vector3(0, 8, 0)
+	weather.update(delta)
+	car.wind = weather.wind
+	_update_snowfall()
 	audio.speed = car.forward_speed
+	audio.engine_on = car.engine_on
+	audio.wind_strength = weather.strength01()
 	_update_flicker(delta)
 	if not _started:
 		return
@@ -102,7 +114,26 @@ func _update_objective() -> void:
 		S.NIGHT_OVER: text = ""
 	hud.set_objective(text)
 	var near: bool = dist < 25.0 and (rm.state == S.TO_PICKUP or rm.state == S.TO_DROPOFF or rm.state == S.RETURN_DEPOT)
-	hud.set_hint("Arrêtez-vous ici" if near else "")
+	if not car.engine_on:
+		hud.set_hint("Moteur coupé — E / Y pour démarrer")
+	else:
+		hud.set_hint("Arrêtez-vous ici" if near else "")
+
+## Les flocons suivent le taxi et penchent avec le vent (rafales = neige en biais).
+func _update_snowfall() -> void:
+	var w: Vector3 = weather.wind
+	var fwd: Vector3 = -car.global_transform.basis.z
+	snow.global_position = car.global_position + fwd * (8.0 + maxf(car.forward_speed, 0.0) * 0.8) \
+		+ Vector3(0, 8, 0) - w * 1.5
+	var pm := snow.process_material as ParticleProcessMaterial
+	pm.direction = Vector3(w.x / SNOW_FALL_SPEED, -1.0, w.z / SNOW_FALL_SPEED).normalized()
+	var k := sqrt(1.0 + pow(w.length() / SNOW_FALL_SPEED, 2.0))
+	pm.initial_velocity_min = 2.0 * k
+	pm.initial_velocity_max = 2.8 * k
+	# en rafale, les flocons s'étirent : la neige en biais se lit même sur une image fixe
+	var flake := snow.draw_pass_1.surface_get_material(0) as ShaderMaterial
+	flake.set_shader_parameter("fall_dir", Vector3(w.x, -SNOW_FALL_SPEED, w.z).normalized())
+	flake.set_shader_parameter("stretch", 1.0 + maxf(0.0, weather.strength01() - 0.2) * 3.0)
 
 # ---------------------------------------------------------------- événements
 

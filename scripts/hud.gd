@@ -81,7 +81,7 @@ func _process(delta: float) -> void:
 func show_title() -> void:
 	big_label.text = "SNOW TAXI"
 	var sub := _label(20, Color(0.7, 0.75, 0.85))
-	sub.text = "Accélérer : Z/W ou gâchette droite    Freiner : S ou gâchette gauche (à fond = dérapage)\nTourner : Q/A-D ou stick gauche    Regarder : souris ou stick droit    Réponses : 1/2 ou LB/RB"
+	sub.text = "Accélérer : Z/W ou gâchette droite    Freiner : S ou gâchette gauche (à fond = dérapage)\nTourner : Q/A-D ou stick gauche    Regarder : souris ou stick droit    Réponses : 1/2 ou LB/RB\nMoteur : E ou Y    Essuie-glaces : R ou X"
 	sub.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.position = Vector2(-sub.get_minimum_size().x * 0.5, -120)

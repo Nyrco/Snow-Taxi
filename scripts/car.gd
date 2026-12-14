@@ -2,6 +2,8 @@ extends CharacterBody3D
 ## Le taxi : conduite arcade adhérente, vue intérieure uniquement, rétroviseur réel.
 
 const CarPhysics = preload("res://scripts/car_physics.gd")
+const SnowCover = preload("res://scripts/snow_cover.gd")
+const SnowShader = preload("res://shaders/snow_cover.gdshader")
 
 signal bumped(strength: float)
 
@@ -19,6 +21,16 @@ const LOOK_YAW_LIMIT := deg_to_rad(150.0)
 const LOOK_PITCH_LIMIT := deg_to_rad(40.0)
 
 var forward_speed := 0.0
+var engine_on := true:
+	set(v):
+		engine_on = v
+		for l in _headlights:
+			l.visible = v
+		if _dash_light:
+			_dash_light.visible = v
+var wipers_on := false
+var wind := Vector3.ZERO          # vent (repère monde), fourni par main
+var cover = SnowCover.new()
 var brake_input := 0.0
 var sliding := false
 var target_pos := Vector3.ZERO
@@ -43,6 +55,12 @@ var _look_pitch := 0.0
 var _shake := 0.0
 var _time := 0.0
 var _mats := {}
+var _headlights: Array[Node3D] = []
+var _dash_light: OmniLight3D
+var _wiper_angle := 0.0
+var _wiper_phase := 0.0
+var _snow_mats := {}             # surface -> Array[ShaderMaterial]
+var _noise_tex: NoiseTexture2D
 
 func _ready() -> void:
 	var cs := CollisionShape3D.new()
@@ -56,6 +74,7 @@ func _ready() -> void:
 	_build_interior()
 	_build_lights()
 	_build_mirror()
+	_build_snow_cover()
 	camera = Camera3D.new()
 	camera.position = Vector3(-0.38, 1.18, 0.15)
 	camera.fov = 72.0
@@ -74,7 +93,7 @@ func _ready() -> void:
 # ---------------------------------------------------------------- conduite
 
 func _physics_process(delta: float) -> void:
-	var throttle := maxf(Input.get_action_strength("accelerate_pad"), 1.0 if Input.is_action_pressed("accelerate_key") else 0.0)
+	var throttle := 0.0 if not engine_on else maxf(Input.get_action_strength("accelerate_pad"), 1.0 if Input.is_action_pressed("accelerate_key") else 0.0)
 	brake_input = Input.get_action_strength("brake_pad")
 	if Input.is_action_pressed("brake_key"):
 		brake_input = maxf(brake_input, KEY_BRAKE)
@@ -150,9 +169,18 @@ func _process(delta: float) -> void:
 	camera.position.y = 1.18 + bob
 
 	_wheel.rotation.z = -_steer * 2.2
-	for i in _wipers.size():
-		_wipers[i].rotation.z = (sin(_time * 2.4) * 0.5 + 0.5) * 1.6 
-	_speedo.text = "%d km/h" % int(absf(forward_speed) * 3.6)
+	if wipers_on and engine_on:
+		_wiper_phase += delta * 2.4
+		_wiper_angle = (0.5 - 0.5 * cos(_wiper_phase)) * 1.6
+	else:
+		_wiper_angle = move_toward(_wiper_angle, 0.0, delta * 2.0)
+		_wiper_phase = 0.0
+	for w in _wipers:
+		w.rotation.z = _wiper_angle
+	_speedo.text = "%d km/h" % int(absf(forward_speed) * 3.6) if engine_on else ""
+	var wind_local := global_transform.basis.inverse() * wind
+	cover.update(delta, engine_on, forward_speed, wipers_on, wind_local)
+	_apply_snow_cover()
 	if has_target:
 		var to := target_pos - global_position
 		var local := global_transform.basis.inverse() * Vector3(to.x, 0, to.z)
@@ -201,7 +229,7 @@ func _build_body() -> void:
 	for x in [-0.85, 0.85]:
 		_part(self, Vector3(x, 1.18, -0.6), Vector3(0.07, 0.8, 0.07), trim, Vector3(30, 0, 0))  # montants avant
 		_part(self, Vector3(x, 1.18, 0.45), Vector3(0.06, 0.7, 0.06), trim)                        # montants milieu
-		_part(self, Vector3(x, 1.18, 1.35), Vector3(0.07, 0.7, 0.07), trim, Vector3(25, 0, 0))     # montants arrière
+		_part(self, Vector3(x, 1.18, 1.35), Vector3(0.07, 0.7, 0.07), trim, Vector3(-25, 0, 0))     # montants arrière
 		_part(self, Vector3(x, 0.82, 0.3), Vector3(0.06, 0.12, 2.6), trim)                         # bas des vitres
 	for wx in [-0.8, 0.8]:
 		for wz in [-1.4, 1.4]:
@@ -272,6 +300,7 @@ func _build_interior() -> void:
 		_part(holder, Vector3(0.3, 0, 0), Vector3(0.6, 0.02, 0.02), _m("dark", Color.BLACK))
 		_wipers.append(holder)
 	var dash_light := OmniLight3D.new()
+	_dash_light = dash_light
 	dash_light.position = Vector3(-0.1, 1.05, -0.5)
 	dash_light.light_color = Color(1.0, 0.75, 0.45)
 	dash_light.light_energy = 0.12
@@ -296,6 +325,7 @@ func _build_lights() -> void:
 		l.shadow_enabled = true
 		l.light_volumetric_fog_energy = 1.5
 		add_child(l)
+		_headlights.append(l)
 		_part(self, Vector3(x, 0.65, -2.2), Vector3(0.3, 0.12, 0.02), _m("headlamp", Color(1, 0.95, 0.8), 4.0))
 		_part(self, Vector3(x, 0.65, 2.21), Vector3(0.3, 0.12, 0.02), _m("taillamp", Color(0.9, 0.05, 0.05), 3.0))
 
@@ -329,3 +359,58 @@ func _build_mirror() -> void:
 	pivot.add_child(mi)
 	_part(pivot, Vector3(0, 0, -0.01), Vector3(0.33, 0.11, 0.01), _m("dark", Color.BLACK))
 	mirror_hides_passenger = mirror_hides_passenger
+
+# ---------------------------------------------------------------- neige sur la voiture
+
+func _build_snow_cover() -> void:
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.035
+	noise.fractal_octaves = 3
+	_noise_tex = NoiseTexture2D.new()
+	_noise_tex.noise = noise
+	_noise_tex.seamless = true
+	_noise_tex.width = 128
+	_noise_tex.height = 128
+	# pare-brise (même position que la vitre, 1 cm à l'extérieur)
+	var ws := _snow_overlay("windshield", Vector3(0, 1.17, -0.6), Vector3(30, 0, 0), Vector2(1.66, 0.8), 0.05)
+	ws.translate_object_local(Vector3(0, 0, -0.012))
+	var m: ShaderMaterial = ws.material_override
+	m.set_shader_parameter("use_wiper_mask", true)
+	# axes des essuie-glaces en UV : x -0.7 et 0.05, 24 cm sous le centre de la vitre
+	m.set_shader_parameter("pivot_a", Vector2((-0.7 + 0.83) / 1.66, 0.5 + 0.2425 / 0.8))
+	m.set_shader_parameter("pivot_b", Vector2((0.05 + 0.83) / 1.66, 0.5 + 0.2425 / 0.8))
+	# capot
+	_snow_overlay("hood", Vector3(0, 0.868, -1.55), Vector3(-94, 0, 0), Vector2(1.72, 1.25), 0.04)
+	# vitres latérales avant et arrière
+	for side in [["left", -0.87], ["right", 0.87]]:
+		_snow_overlay(side[0], Vector3(side[1], 1.19, -0.03), Vector3(0, 90, 0), Vector2(0.9, 0.6), 0.05)
+		_snow_overlay(side[0], Vector3(side[1], 1.19, 0.9), Vector3(0, 90, 0), Vector2(0.85, 0.6), 0.05)
+	# lunette arrière (visible dans le rétroviseur)
+	_snow_overlay("rear", Vector3(0, 1.18, 1.45), Vector3(-25, 0, 0), Vector2(1.66, 0.72), 0.05)
+
+func _snow_overlay(surface: String, pos: Vector3, rot: Vector3, size: Vector2, self_lit: float) -> MeshInstance3D:
+	var mat := ShaderMaterial.new()
+	mat.shader = SnowShader
+	mat.set_shader_parameter("noise_tex", _noise_tex)
+	mat.set_shader_parameter("surface_size", size)
+	mat.set_shader_parameter("self_lit", self_lit)
+	var q := QuadMesh.new()
+	q.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	if not _snow_mats.has(surface):
+		_snow_mats[surface] = []
+	_snow_mats[surface].append(mat)
+	return mi
+
+func _apply_snow_cover() -> void:
+	for surface in _snow_mats:
+		for mat in _snow_mats[surface]:
+			mat.set_shader_parameter("coverage", cover.get_level(surface))
+			if surface == "windshield":
+				mat.set_shader_parameter("wiped_coverage", cover.get_level("windshield_wiped"))
