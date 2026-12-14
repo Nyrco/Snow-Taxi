@@ -14,11 +14,11 @@ static func build(parent: Node3D) -> GPUParticles3D:
 	env.glow_bloom = 0.05
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.05, 0.06, 0.08)
-	env.fog_density = 0.022
+	env.fog_density = 0.045
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.025
+	env.volumetric_fog_density = 0.055
 	env.volumetric_fog_albedo = Color(0.85, 0.87, 0.92)
-	env.volumetric_fog_length = 80.0
+	env.volumetric_fog_length = 64.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	parent.add_child(we)
