@@ -1,0 +1,209 @@
+extends Node3D
+## Assemble la nuit : ville, ambiance, taxi, courses, interface, son.
+
+const InputSetup = preload("res://scripts/input_setup.gd")
+const Atmosphere = preload("res://scripts/atmosphere.gd")
+const City = preload("res://scripts/city.gd")
+const CarScript = preload("res://scripts/car.gd")
+const RideManager = preload("res://scripts/ride_manager.gd")
+const Passengers = preload("res://scripts/passengers.gd")
+const Figure = preload("res://scripts/passenger_figure.gd")
+const Hud = preload("res://scripts/hud.gd")
+const AudioScript = preload("res://scripts/audio.gd")
+
+const FLICKER_RADIUS := 60.0
+
+var city
+var rm
+var car: CharacterBody3D
+var hud: CanvasLayer
+var audio: Node
+var snow: GPUParticles3D
+var beacon: Node3D
+var waiting_figure: Node3D
+var seated_figure: Node3D
+var _started := false
+var _flickering := {}        # SpotLight3D -> temps restant
+var _base_energy := {}
+
+func _ready() -> void:
+	InputSetup.setup()
+	snow = Atmosphere.build(self)
+	city = City.new()
+	city.build(self)
+	for l in city.lamps:
+		_base_energy[l] = l.light_energy
+
+	car = CharacterBody3D.new()
+	car.set_script(CarScript)
+	add_child(car)
+	var depot: Vector3 = city.get_addresses()[City.DEPOT]
+	car.global_position = depot + Vector3(-8, 0.1, 0)
+	car.rotation.y = -PI / 2.0
+	car.bumped.connect(func(_s): audio.radio_burst(0.15))
+
+	_build_beacon()
+	hud = CanvasLayer.new()
+	hud.set_script(Hud)
+	add_child(hud)
+	audio = Node.new()
+	audio.set_script(AudioScript)
+	add_child(audio)
+
+	rm = RideManager.new(city.get_addresses(), Passengers.list(), City.DEPOT)
+	rm.say.connect(hud.say)
+	rm.show_choices.connect(hud.show_choices)
+	rm.hide_choices.connect(hud.hide_choices)
+	rm.target_changed.connect(_on_target_changed)
+	rm.event.connect(_on_event)
+
+	hud.show_title()
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	get_tree().create_timer(4.5).timeout.connect(func():
+		_started = true
+		rm.start())
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("release_mouse"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseButton and event.pressed:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("choice_1"):
+		rm.choose(0)
+	elif event.is_action_pressed("choice_2"):
+		rm.choose(1)
+	elif event.is_action_pressed("restart") and rm.state == RideManager.State.NIGHT_OVER:
+		get_tree().reload_current_scene()
+
+func _process(delta: float) -> void:
+	var fwd: Vector3 = -car.global_transform.basis.z
+	snow.global_position = car.global_position + fwd * 12.0 + Vector3(0, 14, 0)
+	audio.speed = car.forward_speed
+	_update_flicker(delta)
+	if not _started:
+		return
+	rm.update_logic(car.global_position, car.forward_speed, delta)
+	_update_objective()
+	beacon.rotation.y += delta * 0.5
+
+func _update_objective() -> void:
+	var S := RideManager.State
+	var dist := Vector2(rm.target_pos.x - car.global_position.x, rm.target_pos.z - car.global_position.z).length()
+	var ride := "Course %d/%d" % [mini(rm.rides_done + 1, RideManager.RIDES_PER_NIGHT), RideManager.RIDES_PER_NIGHT]
+	var text := ""
+	match rm.state:
+		S.DISPATCH: text = ride + " — Appel radio..."
+		S.TO_PICKUP: text = "%s — Prendre : %s  (%d m)" % [ride, rm.target_label, dist]
+		S.BOARDING: text = ride + " — Le client monte..."
+		S.TO_DROPOFF: text = "%s — Déposer à : %s  (%d m)" % [ride, rm.target_label, dist]
+		S.ALIGHTING: text = ride + " — Arrivé."
+		S.RETURN_DEPOT: text = "Retour au %s  (%d m)" % [rm.target_label, dist]
+		S.NIGHT_OVER: text = ""
+	hud.set_objective(text)
+	var near: bool = dist < 25.0 and (rm.state == S.TO_PICKUP or rm.state == S.TO_DROPOFF or rm.state == S.RETURN_DEPOT)
+	hud.set_hint("Arrêtez-vous ici" if near else "")
+
+# ---------------------------------------------------------------- événements
+
+func _on_target_changed(pos: Vector3, label: String) -> void:
+	beacon.global_position = Vector3(pos.x, 0, pos.z)
+	beacon.visible = true
+	car.target_pos = pos
+	car.has_target = true
+	if rm.state == RideManager.State.TO_PICKUP:
+		_clear(waiting_figure)
+		waiting_figure = Figure.make(rm.current.name, 1)
+		add_child(waiting_figure)
+		var p: Vector3 = city.sidewalk_point(label)
+		waiting_figure.global_position = p
+		var face: Vector3 = city.side_dir(label)
+		waiting_figure.look_at(p + face, Vector3.UP)
+
+func _on_event(name: String) -> void:
+	match name:
+		"radio":
+			audio.radio_burst()
+		"board":
+			_clear(waiting_figure)
+			waiting_figure = null
+			seated_figure = Figure.make(rm.current.name, CarScript.PASSENGER_LAYER)
+			car.passenger_seat.add_child(seated_figure)
+			seated_figure.position = Vector3(0, -0.55, 0)
+			car.mirror_hides_passenger = rm.current.strange.has("no_reflection")
+		"alight":
+			if seated_figure:
+				var fig := seated_figure
+				seated_figure = null
+				var out: Vector3 = car.global_position + car.global_transform.basis.x * 2.6
+				fig.get_parent().remove_child(fig)
+				add_child(fig)
+				fig.global_position = Vector3(out.x, 0.0, out.z)
+				for c in fig.get_children():
+					c.layers = 1
+				get_tree().create_timer(6.0).timeout.connect(func(): _clear(fig))
+			car.mirror_hides_passenger = false
+		"vanish":
+			_clear(seated_figure)
+			seated_figure = null
+			car.mirror_hides_passenger = false
+			_flicker_near(1.2)
+		"flicker":
+			_flicker_near(1.8)
+			audio.radio_burst(0.8)
+		"night_over":
+			beacon.visible = false
+			car.has_target = false
+			hud.set_objective("")
+			hud.set_hint("")
+			hud.show_end(rm.rides_done)
+
+func _clear(n: Node) -> void:
+	if is_instance_valid(n):
+		n.queue_free()
+
+func _flicker_near(duration: float) -> void:
+	for l in city.lamps:
+		if l.global_position.distance_to(car.global_position) < FLICKER_RADIUS:
+			_flickering[l] = duration + randf() * 0.6
+
+func _update_flicker(delta: float) -> void:
+	# de temps en temps, un lampadaire grésille tout seul
+	if randf() < delta * 0.4 and city.lamps.size() > 0:
+		var l: SpotLight3D = city.lamps[randi() % city.lamps.size()]
+		if l.global_position.distance_to(car.global_position) < 90.0:
+			_flickering[l] = randf_range(0.3, 1.2)
+	for l in _flickering.keys():
+		_flickering[l] -= delta
+		if _flickering[l] <= 0.0:
+			l.light_energy = _base_energy[l]
+			_flickering.erase(l)
+		else:
+			l.light_energy = _base_energy[l] * (0.0 if randf() < 0.6 else randf_range(0.2, 1.0))
+
+func _build_beacon() -> void:
+	beacon = Node3D.new()
+	add_child(beacon)
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.5
+	cyl.bottom_radius = 0.9
+	cyl.height = 60.0
+	cyl.radial_segments = 6
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_color = Color(0.3, 0.9, 0.6, 0.12)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mi := MeshInstance3D.new()
+	mi.mesh = cyl
+	mi.material_override = m
+	mi.position.y = 30.0
+	beacon.add_child(mi)
+	var light := OmniLight3D.new()
+	light.position.y = 1.0
+	light.light_color = Color(0.3, 0.9, 0.6)
+	light.light_energy = 1.5
+	light.omni_range = 6.0
+	beacon.add_child(light)
+	beacon.visible = false
