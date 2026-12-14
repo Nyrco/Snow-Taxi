@@ -78,7 +78,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	var fwd: Vector3 = -car.global_transform.basis.z
-	snow.global_position = car.global_position + fwd * 12.0 + Vector3(0, 14, 0)
+	snow.global_position = car.global_position + fwd * (8.0 + maxf(car.forward_speed, 0.0) * 0.8) + Vector3(0, 8, 0)
 	audio.speed = car.forward_speed
 	_update_flicker(delta)
 	if not _started:
