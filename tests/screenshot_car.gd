@@ -63,7 +63,7 @@ func _process(_delta: float) -> bool:
 		290:
 			car.engine_on = false
 			_view(0, -8)
-		300:
+		340:   # laisse le temps aux aiguilles de retomber
 			_shot("9_moteur_coupe")
 			return true
 	return false
