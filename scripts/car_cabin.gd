@@ -182,11 +182,7 @@ func _build_driver_door(car: Node3D, yellow: Material, chrome: Material) -> void
 	part(door, Vector3(-0.838, 0.85, -0.35) - h, Vector3(0.012, 0.03, 0.09), chrome)        # poignée intérieure
 	var crank := disc(door, Vector3(-0.84, 0.66, -0.25) - h, 0.02, 0.01, chrome, 8)       # lève-vitre
 	crank.rotation_degrees = Vector3(0, 0, 90)
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.6, 0.7, 0.8, 0.05)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.05
-	part(door, Vector3(-0.862, 1.21, -0.04) - h, Vector3(0.006, 0.54, 0.88), glass)
+	# la vitre et son cadre viennent du modèle (DriverDoor), accrochés à ce pivot
 	# prises pour les mains (orientation = main : doigts vers -Z, dos de la main vers +Y)
 	door_handle_out = _grip(Vector3(-0.955, 0.84, 0.3) - h, Basis(Vector3(0, 0, -1), Vector3(0, -1, 0), Vector3(-1, 0, 0)))   # paume vers le haut, doigts dans la poignée
 	door_handle_in = _grip(Vector3(-0.8, 0.84, -0.35) - h, Basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Vector3(1, 0, 0)))
@@ -516,10 +512,10 @@ func build_mist(car: Node3D, noise_tex: Texture2D) -> void:
 	_mist_quad(car, Vector3(0, 1.17, -0.6), Vector3(30, 0, 0), Vector2(1.64, 0.78), noise_tex, Vector3(0, 0, 0.014))
 	for sx in [-1.0, 1.0]:
 		if sx < 0.0:
-			_mist_quad(door, Vector3(sx * 0.855, 1.19, -0.03) - DoorRules.HINGE, Vector3(0, 90, 0), Vector2(0.9, 0.6), noise_tex, Vector3.ZERO)
+			_mist_quad(door, Vector3(sx * 0.849, 1.2, -0.03) - DoorRules.HINGE, Vector3(0, 90, 0), Vector2(0.86, 0.5), noise_tex, Vector3.ZERO)
 		else:
-			_mist_quad(car, Vector3(sx * 0.855, 1.19, -0.03), Vector3(0, 90, 0), Vector2(0.9, 0.6), noise_tex, Vector3.ZERO)
-		_mist_quad(car, Vector3(sx * 0.855, 1.19, 0.9), Vector3(0, 90, 0), Vector2(0.85, 0.6), noise_tex, Vector3.ZERO)
+			_mist_quad(car, Vector3(sx * 0.849, 1.2, -0.03), Vector3(0, 90, 0), Vector2(0.86, 0.5), noise_tex, Vector3.ZERO)
+		_mist_quad(car, Vector3(sx * 0.849, 1.2, 0.955), Vector3(0, 90, 0), Vector2(0.9, 0.5), noise_tex, Vector3.ZERO)
 
 func _mist_quad(car: Node3D, pos: Vector3, rot: Vector3, size: Vector2, noise_tex: Texture2D, inward: Vector3) -> void:
 	var m := ShaderMaterial.new()

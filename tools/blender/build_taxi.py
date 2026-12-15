@@ -108,7 +108,11 @@ def offset_of(parent):
 def apply_all(ob):
     bpy.context.view_layer.objects.active = ob
     for m in list(ob.modifiers):
+        target = m.object.name if getattr(m, "object", None) else ""
         bpy.ops.object.modifier_apply(modifier=m.name)
+        if os.environ.get("TAXI_DEBUG"):
+            print("APPLY", ob.name, m.type, target, len(ob.data.polygons))
+    ob.data.validate()                # faces dégénérées laissées par les booléens : l'export glTF les refuse
 
 
 def smooth(ob, angle=32):
@@ -134,12 +138,15 @@ def subsurf(ob, levels=2):
     return m
 
 
-def boolean(ob, cutter_ob, op="DIFFERENCE"):
+def boolean(ob, cutter_ob, op="DIFFERENCE", robust=False):
     m = ob.modifiers.new("B", "BOOLEAN")
     m.operation = op
     m.object = cutter_ob
     m.solver = "EXACT"
     m.material_mode = "TRANSFER"      # les tranches découpées prennent le matériau du découpeur
+    if robust:                        # la coque du pavillon se recoupe un peu à l'avant
+        m.use_self = True
+        m.use_hole_tolerant = True
     return m
 
 
@@ -371,29 +378,58 @@ gh.data.materials.append(MAT["Headliner"])   # face intérieure du pavillon : ga
 sol.material_offset = 1
 sol.material_offset_rim = 1
 apply_all(gh)
-boolean(gh, cutter(box("CutGhDoor", (DOOR_C[0], 0.95, DOOR_C[2]), (0.14, 0.07, DOOR_S[2] + SEAM * 2), None)))
 ws_c = ((WS_BASE[0] + WS_TOP[0]) / 2, (WS_BASE[1] + WS_TOP[1]) / 2)
 ws_up = Vector((0, WS_TOP[1] - WS_BASE[1], WS_TOP[0] - WS_BASE[0])).normalized()
 boolean(gh, prism("CutWS", rounded_rect(1.58, 0.66, 0.07), (0, ws_c[1] + 0.02, ws_c[0] + 0.01),
-                  (1, 0, 0), tuple(ws_up), 0.25))
+                  (1, 0, 0), tuple(ws_up), 0.25), robust=True)
 rw_c = ((RW_BASE[0] + RW_TOP[0]) / 2, (RW_BASE[1] + RW_TOP[1]) / 2)
 rw_up = Vector((0, RW_TOP[1] - RW_BASE[1], RW_TOP[0] - RW_BASE[0])).normalized()
 boolean(gh, prism("CutRW", rounded_rect(1.46, 0.56, 0.08), (0, rw_c[1] + 0.03, rw_c[0] - 0.01),
-                  (1, 0, 0), tuple(rw_up), 0.25))
-front_win = [(-0.47, BELT + 0.02), (0.405, BELT + 0.02), (0.405, 1.47), (-0.32, 1.47), (-0.38, 1.43), (-0.47, 1.22)]
-rear_win = [(0.495, BELT + 0.02), (1.42, BELT + 0.02), (1.42, 1.04), (1.26, 1.4), (1.2, 1.47), (0.495, 1.47)]
+                  (1, 0, 0), tuple(rw_up), 0.25), robust=True)
+# ouvertures des vitres latérales (z, y) : cadres larges autour (montants, haut de portière)
+front_win = [(-0.45, BELT + 0.02), (0.39, BELT + 0.02), (0.39, 1.43), (-0.3, 1.43), (-0.36, 1.39), (-0.45, 1.2)]
+rear_win = [(0.51, BELT + 0.02), (1.4, BELT + 0.02), (1.4, 1.04), (1.25, 1.38), (1.19, 1.43), (0.51, 1.43)]
 for nm, poly in (("CutFW", front_win), ("CutRWin", rear_win)):
-    boolean(gh, prism(nm, poly, (0, 0, 0), (0, 0, 1), (0, 1, 0), 1.2))
+    boolean(gh, prism(nm, poly, (0, 0, 0), (0, 0, 1), (0, 1, 0), 1.2), robust=True)
 apply_all(gh)
-# on retire le plancher de la coque (il masquerait le tableau de bord vu de l'intérieur)
-bm = bmesh.new()
-bm.from_mesh(gh.data)
-floor = [f for f in bm.faces if abs(f.normal.z) > 0.9 and f.calc_center_median().z < BELT + 0.06
-         and abs(f.calc_center_median().x) < 0.84 and -1.45 < f.calc_center_median().y < 0.5]
-bmesh.ops.delete(bm, geom=floor, context="FACES")
-bm.to_mesh(gh.data)
-bm.free()
-smooth(gh, 35)
+
+# cadre de la vitre conducteur : la partie du pavillon au-dessus de la portière part avec elle
+door_frame = gh.copy()
+door_frame.data = gh.data.copy()
+door_frame.name = "DriverDoorFrame"
+scene.collection.objects.link(door_frame)
+FRAME_C = (-0.875, 1.1825, (DOOR_Z[0] + DOOR_Z[1]) / 2)
+FRAME_S = (0.19, 0.645, DOOR_Z[1] - DOOR_Z[0])
+boolean(door_frame, cutter(box("CutFrameIn", FRAME_C, FRAME_S, None)), "INTERSECT", robust=True)
+boolean(gh, cutter(box("CutFrameGap", FRAME_C, (FRAME_S[0], FRAME_S[1], FRAME_S[2] + SEAM * 2), None)), robust=True)
+apply_all(door_frame)
+apply_all(gh)
+
+
+def finish_shell(ob):
+    """Retire le plancher de la coque (il masquerait le tableau de bord vu de l'intérieur)
+    et passe le rebord du bas (au ras de la ceinture) en garniture sombre."""
+    if "Trim" not in [m.name for m in ob.data.materials]:
+        ob.data.materials.append(MAT["Trim"])
+    trim = [m.name for m in ob.data.materials].index("Trim")
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    floor = [f for f in bm.faces if abs(f.normal.z) > 0.9 and f.calc_center_median().z < BELT + 0.06
+             and abs(f.calc_center_median().x) < 0.84 and -1.45 < f.calc_center_median().y < 0.5]
+    bmesh.ops.delete(bm, geom=floor, context="FACES")
+    for f in bm.faces:
+        if f.calc_center_median().z < BELT + 0.025:
+            f.material_index = trim
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.validate()
+    smooth(ob, 35)
+
+
+finish_shell(gh)
+finish_shell(door_frame)
+door_frame.parent = door
+door_frame.matrix_parent_inverse = door.matrix_world.inverted()
 
 # ---------------------------------------------------------------- vitres du modèle (le jeu garde pare-brise + portière)
 
@@ -415,9 +451,13 @@ def glass_side(name, poly, x):
     return loft(name, [[(x, y, z) for z, y in pts], [(x + 0.004, y, z) for z, y in pts]], "Glass")
 
 
-glass_side("GlassRL", rear_win, -0.862)
-glass_side("GlassRR", rear_win, 0.858)
-glass_side("GlassFR", front_win, 0.858)
+# vitres dans l'épaisseur de la coque (x = ±0,852) : leurs bords restent cachés par le cadre
+glass_side("GlassRL", rear_win, -0.856)
+glass_side("GlassRR", rear_win, 0.852)
+glass_side("GlassFR", front_win, 0.852)
+glass_fl = glass_side("GlassFL", front_win, -0.856)          # vitre de la portière conducteur
+glass_fl.parent = door
+glass_fl.matrix_parent_inverse = door.matrix_world.inverted()
 
 # ---------------------------------------------------------------- joncs, montants, gouttières
 
@@ -426,7 +466,7 @@ for sx in (-1, 1):
     for z0, z1 in spans:
         box("BeltChrome", (sx * 0.893, BELT + 0.004, (z0 + z1) / 2), (0.014, 0.012, z1 - z0), "Chrome", bev=0.004)
     box("DripRail", (sx * 0.86, 1.515, 0.44), (0.016, 0.016, 1.62), "Chrome", bev=0.005)
-    box("B_Pillar", (sx * 0.885, 1.21, 0.45), (0.012, 0.52, 0.085), "Trim", bev=0.004)
+    box("B_Pillar", (sx * 0.875, 1.19, 0.465), (0.012, 0.46, 0.075), "Trim", bev=0.004)
     spans = ((-0.98, 0.98),) if sx > 0 else ((-0.98, DOOR_Z[0] - 0.005), (DOOR_Z[1] + 0.005, 0.98))
     for z0, z1 in spans:
         box("RubStrip", (sx * 0.912, 0.56, (z0 + z1) / 2), (0.016, 0.04, z1 - z0), "Rubber", bev=0.006)
@@ -588,7 +628,6 @@ print("EXPORTED", OUT)
 if PREVIEW_DIR:
     os.makedirs(PREVIEW_DIR, exist_ok=True)
     glass_quad("PrevWS", (0, ws_c[1], ws_c[0]), (1, 0, 0), tuple(ws_up), 1.6, 0.8)
-    glass_side("PrevDoorGlass", front_win, -0.862)
     box("PrevCabin", (0, 0.8, 0.45), (1.6, 0.5, 1.8), None).data.materials.append(material("Dark", (0.03, 0.03, 0.03), 0, 0.9))
     world = bpy.data.worlds.new("W")
     world.use_nodes = True

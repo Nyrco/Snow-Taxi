@@ -282,13 +282,14 @@ func _build_snow_cover() -> void:
 	# capot
 	_snow_overlay("hood", Vector3(0, 0.852, -1.55), Vector3(-94.7, 0, 0), Vector2(1.5, 1.25), 0.04)
 	# vitres latérales avant et arrière
-	for side in [["left", -0.87], ["right", 0.87]]:
-		var front := _snow_overlay(side[0], Vector3(side[1], 1.19, -0.03), Vector3(0, 90, 0), Vector2(0.9, 0.6), 0.05)
+	# vitres latérales : dans l'épaisseur du cadre (x = ±0,859), les bords restent cachés
+	for side in [["left", -0.859], ["right", 0.859]]:
+		var front := _snow_overlay(side[0], Vector3(side[1], 1.2, -0.03), Vector3(0, 90, 0), Vector2(0.86, 0.5), 0.05)
 		if side[0] == "left":          # vitre de la portière conducteur : elle s'ouvre avec la portière
 			remove_child(front)
 			cabin.door.add_child(front)
 			front.position -= cabin.door.position
-		_snow_overlay(side[0], Vector3(side[1], 1.19, 0.9), Vector3(0, 90, 0), Vector2(0.85, 0.6), 0.05)
+		_snow_overlay(side[0], Vector3(side[1], 1.2, 0.955), Vector3(0, 90, 0), Vector2(0.9, 0.5), 0.05)
 	# lunette arrière (visible dans le rétroviseur)
 	_snow_overlay("rear", Vector3(0, 1.18, 1.45), Vector3(-25, 0, 0), Vector2(1.5, 0.62), 0.05)
 
