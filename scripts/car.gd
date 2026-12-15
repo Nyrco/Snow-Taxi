@@ -170,8 +170,13 @@ func _physics_process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and driver_inside:
-		_look_yaw -= event.relative.x * 0.0025
-		_look_pitch -= event.relative.y * 0.0025
+		look(event.relative)
+
+## Tourner la tête (souris, ou doigt qui glisse sur l'écran tactile).
+var touch_looking := false        # un doigt tient le regard : il ne revient pas vers la route
+func look(rel: Vector2) -> void:
+	_look_yaw -= rel.x * 0.0025
+	_look_pitch -= rel.y * 0.0025
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -181,7 +186,7 @@ func _process(delta: float) -> void:
 	if stick.length() > 0.1:
 		_look_yaw -= stick.x * 2.5 * delta
 		_look_pitch -= stick.y * 2.0 * delta
-	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not touch_looking:
 		_look_yaw = lerpf(_look_yaw, 0.0, delta * 3.0)
 		_look_pitch = lerpf(_look_pitch, 0.0, delta * 3.0)
 	_look_yaw = clampf(_look_yaw, -LOOK_YAW_LIMIT, LOOK_YAW_LIMIT)

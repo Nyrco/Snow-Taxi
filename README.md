@@ -7,6 +7,31 @@ Jeu semi-horreur en 3D low poly (Godot 4.3). Vous êtes chauffeur de taxi dans u
 2. Ouvrir Godot → *Importer* → choisir `project.godot`.
 3. F5 pour jouer.
 
+## Jouer dans le navigateur (téléphone ou ordinateur)
+Le jeu s'exporte pour le web (rendu Compatibilité / WebGL 2, sans threads : aucun en-tête serveur spécial requis).
+```
+godot --headless --path . --export-release "Web" build/web/index.html
+cd build/web && python3 -m http.server 8000      # puis http://localhost:8000
+```
+Pour le mettre en ligne : copier le contenu de `build/web` sur n'importe quel hébergement statique
+(branche `gh-pages` + GitHub Pages, ou itch.io avec le zip de `build/web` en « jeu HTML »).
+
+Sur téléphone (tenir l'appareil à l'horizontale), des **commandes tactiles** apparaissent :
+| Bouton | Action |
+|---|---|
+| Joystick gauche | Volant (en voiture) / marcher (à pied) |
+| GAZ / FREIN (maintenus) | Accélérer / freiner, reculer |
+| F | Portière : descendre, monter, ouvrir capot et coffre, prendre / poser un objet |
+| E · H · R · T | Moteur · chauffage · essuie-glaces · radio |
+| 1 / 2 | Réponses aux clients (quand elles s'affichent) |
+| » | Courir (à pied) |
+| Glisser ailleurs sur l'écran | Regarder autour |
+
+Version navigateur allégée : pas de brouillard volumétrique, neige moins dense, objets de la ville fusionnés
+(`scripts/mesh_batcher.gd`) et dessinés jusqu'à 80 m. `project.godot` désactive aussi le découpage du culling
+en tâches sur le web (`threaded_cull_minimum_instances.web`) : sans threads, Godot 4.3 n'affichait plus aucun
+objet 3D au-delà d'environ 1000 instances.
+
 ## Contrôles
 | Action | Clavier | Manette |
 |---|---|---|
@@ -86,6 +111,7 @@ blender -b -P tools/blender/build_taxi.py -- models/taxi.glb [dossier_apercus]
 - `scripts/passengers.gd` : **les clients et leurs dialogues**. C'est ici qu'on ajoute des histoires.
 - `scripts/atmosphere.gd` : nuit, brouillard volumétrique, neige.
 - `scripts/hud.gd`, `scripts/audio.gd` : interface et sons générés (vent, moteur, radio).
+- `scripts/touch_controls.gd` : commandes tactiles (téléphone) ; `scripts/mesh_batcher.gd` : fusion des objets de la ville (web).
 
 ## Tests
 ```

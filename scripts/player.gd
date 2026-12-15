@@ -137,8 +137,12 @@ func _build_hand(side: float) -> Node3D:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if active and event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_yaw -= event.relative.x * 0.0025
-		_pitch = clampf(_pitch - event.relative.y * 0.0025, -PITCH_LIMIT, PITCH_LIMIT)
+		look(event.relative)
+
+## Tourner la tête (souris, ou doigt qui glisse sur l'écran tactile).
+func look(rel: Vector2) -> void:
+	_yaw -= rel.x * 0.0025
+	_pitch = clampf(_pitch - rel.y * 0.0025, -PITCH_LIMIT, PITCH_LIMIT)
 
 func _physics_process(delta: float) -> void:
 	if not active or hold:

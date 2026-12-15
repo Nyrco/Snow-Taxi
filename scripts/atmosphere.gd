@@ -1,6 +1,10 @@
 extends RefCounted
 ## Nuit permanente, brouillard volumétrique, lune faible, neige qui suit la voiture.
 
+## Version allégée : rendu Compatibilité (navigateur, téléphone).
+static func lite() -> bool:
+	return RenderingServer.get_rendering_device() == null or OS.has_feature("web") or OS.has_feature("mobile")
+
 static func build(parent: Node3D) -> GPUParticles3D:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -19,6 +23,10 @@ static func build(parent: Node3D) -> GPUParticles3D:
 	env.volumetric_fog_density = 0.055
 	env.volumetric_fog_albedo = Color(0.85, 0.87, 0.92)
 	env.volumetric_fog_length = 64.0
+	if lite():      # navigateur / téléphone (rendu Compatibilité) : pas de brouillard volumétrique
+		env.volumetric_fog_enabled = false
+		env.fog_light_color = Color(0.09, 0.1, 0.13)
+		env.fog_density = 0.075
 	var we := WorldEnvironment.new()
 	we.environment = env
 	parent.add_child(we)
@@ -31,7 +39,7 @@ static func build(parent: Node3D) -> GPUParticles3D:
 	parent.add_child(moon)
 
 	var snow := GPUParticles3D.new()
-	snow.amount = 20000
+	snow.amount = 6000 if lite() else 20000
 	snow.lifetime = 3.5
 	snow.preprocess = 3.5
 	snow.local_coords = false

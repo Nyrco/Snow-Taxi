@@ -53,6 +53,7 @@ func _ready() -> void:
 	_player = AudioStreamPlayer.new()
 	_player.stream = gen
 	_player.volume_db = -6.0
+	_player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM   # navigateur : son généré, pas un échantillon
 	add_child(_player)
 	_player.play()
 	_playback = _player.get_stream_playback()

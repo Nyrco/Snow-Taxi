@@ -16,6 +16,8 @@ const DoorRules = preload("res://scripts/door_rules.gd")
 const Climate = preload("res://scripts/climate.gd")
 const TrunkStorage = preload("res://scripts/trunk_storage.gd")
 const CarryItem = preload("res://scripts/carry_item.gd")
+const TouchControls = preload("res://scripts/touch_controls.gd")
+const MeshBatcher = preload("res://scripts/mesh_batcher.gd")
 
 const SNOW_FALL_SPEED := 2.4   # m/s, vitesse de chute moyenne des flocons
 
@@ -74,6 +76,14 @@ func _ready() -> void:
 	hud = CanvasLayer.new()
 	hud.set_script(Hud)
 	add_child(hud)
+	if TouchControls.wanted():          # téléphone / tablette : joystick, pédales et boutons à l'écran
+		var layer := CanvasLayer.new()
+		layer.layer = 2
+		add_child(layer)
+		var touch := Control.new()
+		touch.set_script(TouchControls)
+		touch.main = self
+		layer.add_child(touch)
 	audio = Node.new()
 	audio.set_script(AudioScript)
 	add_child(audio)
@@ -86,6 +96,10 @@ func _ready() -> void:
 	rm.event.connect(_on_event)
 
 	hud.show_title()
+	if Atmosphere.lite():       # navigateur / téléphone : moins d'objets à dessiner
+		var merged := MeshBatcher.batch(self, [car, player, beacon] + items)
+		print("ville : %d objets fusionnés" % merged)
+		_limit_draw_distance.call_deferred()
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	get_tree().create_timer(4.5).timeout.connect(func():
@@ -155,17 +169,17 @@ func _update_objective() -> void:
 	elif not car.driver_inside:
 		hud.set_hint(_foot_hint())
 	elif not car.engine_on and car.climate.ice > 0.15:
-		hud.set_hint("Pare-brise givré — E / Y : démarrer le moteur, puis H / croix ↓ : chauffage")
+		hud.set_hint("Pare-brise givré — E / Y : démarrer le moteur, puis H / croix bas : chauffage")
 	elif not car.engine_on:
 		hud.set_hint("Moteur coupé — E / Y pour démarrer  ·  F / B : descendre")
 	elif car.climate.ice > 0.15 and car.climate.level == 0:
-		hud.set_hint("Pare-brise givré — H / croix ↓ : chauffage pour dégivrer")
+		hud.set_hint("Pare-brise givré — H / croix bas : chauffage pour dégivrer")
 	elif car.climate.ice > 0.15:
 		hud.set_hint("Dégivrage… %d %%%s%s" % [roundi((1.0 - car.climate.ice) * 100.0),
 			"  (moteur encore froid)" if car.climate.warmth < 0.5 else "",
 			"  ·  H : plus fort" if car.climate.level < Climate.MAX_LEVEL else ""])
 	elif car.climate.mist > 0.45 and car.climate.level == 0:
-		hud.set_hint("Buée — H / croix ↓ : chauffage")
+		hud.set_hint("Buée — H / croix bas : chauffage")
 	else:
 		hud.set_hint("Arrêtez-vous ici" if near else ("F / B : descendre" if _stopped_for > 3.0 else ""))
 
@@ -256,6 +270,15 @@ func _on_event(name: String) -> void:
 			hud.set_objective("")
 			hud.set_hint("")
 			hud.show_end(rm.rides_done)
+
+## Navigateur / téléphone : la ville n'est dessinée qu'à ~80 m (au-delà, le brouillard la cache déjà).
+func _limit_draw_distance() -> void:
+	var dist := 80.0
+	for n in find_children("*", "GeometryInstance3D", true, false):
+		if car.is_ancestor_of(n) or player.is_ancestor_of(n) or n is GPUParticles3D:
+			continue
+		n.visibility_range_end = dist
+		n.visibility_range_end_margin = 4.0
 
 ## Monter / descendre du taxi (F ou B), seulement à l'arrêt ; à pied, ouvrir / fermer les autres portières.
 func _toggle_car() -> void:
