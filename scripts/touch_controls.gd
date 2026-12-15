@@ -14,6 +14,8 @@ var _stick_center := Vector2.ZERO
 var _stick_vec := Vector2.ZERO
 var _look_finger := -1
 var _font: Font
+var _fullscreen := true              # navigateur : déjà en plein écran (ou lancé depuis l'écran d'accueil) ?
+var _fs_check := 0.0
 
 static func wanted() -> bool:
 	return OS.get_cmdline_user_args().has("--touch") or DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
@@ -42,6 +44,7 @@ func _layout() -> void:
 		{"action": "choice_1", "label": "1", "pos": Vector2(w * 0.5 - 70, 150), "r": 34.0, "hold": false},
 		{"action": "choice_2", "label": "2", "pos": Vector2(w * 0.5 + 70, 150), "r": 34.0, "hold": false},
 		{"action": "sprint", "label": "»", "sub": "courir", "pos": Vector2(250, h - 255), "r": 34.0, "hold": true},
+		{"action": "fullscreen", "label": "", "sub": "plein écran", "pos": Vector2(w - 50, 120), "r": 28.0, "hold": false},
 	]
 	queue_redraw()
 
@@ -67,7 +70,10 @@ func _touch_down(index: int, pos: Vector2) -> void:
 			continue
 		if pos.distance_to(b.pos) <= b.r * 1.15:
 			_finger_action[index] = b.action
-			_send(b.action, true)
+			if b.action == "fullscreen":
+				_go_fullscreen()
+			else:
+				_send(b.action, true)
 			queue_redraw()
 			return
 	if pos.x < size.x * 0.4 and pos.y > size.y * 0.35 and _stick_finger < 0:
@@ -82,7 +88,8 @@ func _touch_down(index: int, pos: Vector2) -> void:
 
 func _touch_up(index: int) -> void:
 	if _finger_action.has(index):
-		_send(_finger_action[index], false)
+		if _finger_action[index] != "fullscreen":
+			_send(_finger_action[index], false)
 		_finger_action.erase(index)
 	if index == _stick_finger:
 		_stick_finger = -1
@@ -136,9 +143,26 @@ func _button_visible(b: Dictionary) -> bool:
 			return not _driving()
 		"choice_1", "choice_2":
 			return main != null and main.hud.choices_label.text != ""
+		"fullscreen":
+			return not _fullscreen
 	return true
 
-func _process(_delta: float) -> void:
+## Navigateur : plein écran + paysage. Appelé juste après le toucher, le navigateur l'accepte.
+func _go_fullscreen() -> void:
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""(function(){var d=document.documentElement;
+		var f=d.requestFullscreen||d.webkitRequestFullscreen; if(!f)return;
+		var p=f.call(d,{navigationUI:'hide'});
+		var lock=function(){if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(function(){});};
+		if(p&&p.then)p.then(lock).catch(function(e){console.warn('plein ecran refuse : '+e);});else lock();})()""", true)
+
+func _process(delta: float) -> void:
+	_fs_check -= delta
+	if _fs_check <= 0.0 and OS.has_feature("web"):
+		_fs_check = 0.5
+		_fullscreen = bool(JavaScriptBridge.eval("!!(document.fullscreenElement||document.webkitFullscreenElement)"
+				+ "||matchMedia('(display-mode: fullscreen)').matches||matchMedia('(display-mode: standalone)').matches", true))
 	queue_redraw()
 
 func _draw() -> void:
@@ -156,6 +180,14 @@ func _draw() -> void:
 		var held := _finger_action.values().has(b.action)
 		draw_circle(b.pos, b.r, Color(1, 1, 1, 0.28 if held else 0.1))
 		draw_arc(b.pos, b.r, 0, TAU, 40, Color(1, 1, 1, 0.45), 3.0)
+		if b.action == "fullscreen":          # quatre coins
+			var k: float = b.r * 0.45
+			var c := Color(1, 1, 1, 0.85)
+			for sx in [-1.0, 1.0]:
+				for sy in [-1.0, 1.0]:
+					var corner: Vector2 = b.pos + Vector2(sx * k, sy * k)
+					draw_line(corner, corner - Vector2(sx * k * 0.6, 0), c, 3.0)
+					draw_line(corner, corner - Vector2(0, sy * k * 0.6), c, 3.0)
 		var fs := 30 if b.label.length() <= 2 else 20
 		draw_string(_font, b.pos + Vector2(-b.r, fs * 0.35), b.label, HORIZONTAL_ALIGNMENT_CENTER, b.r * 2, fs, Color(1, 1, 1, 0.85))
 		if b.has("sub"):

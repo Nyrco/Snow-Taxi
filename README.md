@@ -28,6 +28,10 @@ Sur téléphone (tenir l'appareil à l'horizontale), des **commandes tactiles** 
 | 1 / 2 | Réponses aux clients (quand elles s'affichent) |
 | » | Courir (à pied) |
 | Glisser ailleurs sur l'écran | Regarder autour |
+| Coins (en haut à droite) | Plein écran, à l'horizontale |
+
+Le jeu est aussi installable (Chrome : menu ⋮ → *Ajouter à l'écran d'accueil* / *Installer l'appli*) :
+lancé depuis l'icône, il s'ouvre directement en plein écran et à l'horizontale.
 
 Version navigateur allégée : pas de brouillard volumétrique, neige moins dense, objets de la ville fusionnés
 (`scripts/mesh_batcher.gd`) et dessinés jusqu'à 80 m. `project.godot` désactive aussi le découpage du culling
