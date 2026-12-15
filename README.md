@@ -57,6 +57,13 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Boussole GPS sur le tableau de bord qui pointe vers la destination.
 - Réglages : `scripts/car_cabin.gd` (modèle), `scripts/climate.gd`, `scripts/car_radio.gd`, `scripts/taximeter.gd`.
 
+## Le chauffeur (modèle Blender)
+- Bras et jambes modélisés dans Blender par script : `tools/blender/build_driver.py` → `models/driver.glb` (~5 000 triangles). Vêtements noirs : pantalon à revers et couture latérale, bas du manteau boutonné (on voit son ventre en baissant les yeux), manches. Bottes d'hiver en cuir à lacets croisés, semelle crantée, neige sur la pointe ; gants en cuir aux doigts repliés en prise.
+- En baissant les yeux, la tête se penche et l'on voit le bout de ses bottes ; elles avancent tour à tour en marchant.
+```
+blender -b -P tools/blender/build_driver.py -- models/driver.glb [dossier_apercus]
+```
+
 ## Le taxi (modèle Blender)
 - Carrosserie de berline années 80 modélisée dans Blender par script : `tools/blender/build_taxi.py` → `models/taxi.glb` (~26 000 triangles). Caisse « loftée » puis lissée, pavillon avec ouvertures de vitres arrondies, roues et enjoliveurs tournés, pare-chocs chromés enveloppants, calandre, doubles phares ronds, feux arrière, damier, lanterne TAXI, plaques « TX 042 ».
 - Nœuds utilisés par le jeu : `DriverDoor`, `DoorFR`, `DoorRL`, `DoorRR` (origine à la charnière ; chacune emporte sa tôle, le cadre de sa vitre, sa vitre, sa poignée et son damier), `Hood`, `Trunk` (capot et coffre : tôle qui suit la carrosserie, origine à la charnière), `Wheel_FL/FR/RL/RR` (tournent avec la vitesse, les roues avant braquent).

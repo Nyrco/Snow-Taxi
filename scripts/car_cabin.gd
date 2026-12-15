@@ -168,7 +168,7 @@ func _build_body(car: Node3D) -> void:
 		lamp.position = Vector3(0, -0.12, -0.35 if pair[1] == "HOOD" else 0.3)
 		lamp.light_color = Color(1.0, 0.85, 0.6)
 		lamp.light_energy = 0.0
-		lamp.omni_range = 1.4
+		lamp.omni_range = 2.2
 		lamp.light_specular = 0.1
 		lamp.light_volumetric_fog_energy = 0.0
 		lamp.visible = false

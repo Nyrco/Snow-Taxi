@@ -390,8 +390,9 @@ for name, ((bc, bs), hinge_pt, (cc, cs)) in LIDS.items():
     me.update()
     for m in body.data.materials:
         me.materials.append(m)
-    for f in me.polygons:
-        f.material_index = mats[f.vertices[0]]
+    paint = [i for i, m in enumerate(body.data.materials) if m and m.name.startswith("Paint")]
+    for f in me.polygons:                      # toute la tôle est peinte (les rayons du bout touchent la calandre)
+        f.material_index = paint[0] if paint else mats[f.vertices[0]]
     lid = bpy.data.objects.new(name, me)
     scene.collection.objects.link(lid)
     sol = lid.modifiers.new("Peau", "SOLIDIFY")

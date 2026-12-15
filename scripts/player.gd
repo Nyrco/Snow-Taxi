@@ -5,6 +5,7 @@ extends CharacterBody3D
 ## temps écoulé : seek() permet de les figer à un instant précis (captures d'écran).
 
 const DoorRules = preload("res://scripts/door_rules.gd")
+const DriverModel = preload("res://models/driver.glb")   # jambes, mains, manche (tools/blender/build_driver.py)
 
 signal entered_car
 signal exited_car
@@ -13,6 +14,7 @@ signal door_sound(kind: String)   # "open" (déclic) ou "slam" (claquement)
 
 const WALK_SPEED := 2.3
 const RUN_SPEED := 4.0
+const STANCE := 0.07                          # jambes un peu en avant : le bout des bottes dépasse du ventre
 const EYE := Vector3(0, 1.62, -0.17)          # les yeux un peu en avant des hanches
 const PITCH_LIMIT := deg_to_rad(85.0)
 const SEAT_EYE := Vector3(-0.38, 1.18, 0.15)
@@ -43,6 +45,7 @@ var _seq_time := 0.0
 var _seq_len := 0.0
 var _seq_done: Callable
 var _car: Node3D
+var _model: Node3D                 # modèle Blender, source des maillages (libéré après construction)
 var _shape: CollisionShape3D
 var held: Node3D = null            # objet porté à deux mains (carry_item.gd), ou null
 const CARRY_POS := Vector3(0.0, -0.4, -0.72)   # devant soi, à hauteur de ceinture (repère caméra)
@@ -62,11 +65,12 @@ func _ready() -> void:
 	camera.near = 0.03
 	camera.far = 400.0
 	add_child(camera)
+	_model = DriverModel.instantiate()
 	_build_legs()
 	body_light = OmniLight3D.new()
-	body_light.position = Vector3(0, 0.0, -0.55)
+	body_light.position = Vector3(0, 0.0, -0.75)
 	body_light.light_color = Color(0.75, 0.8, 1.0)
-	body_light.light_energy = 0.4
+	body_light.light_energy = 0.55
 	body_light.omni_range = 1.8
 	body_light.omni_attenuation = 1.2
 	body_light.light_specular = 0.0
@@ -75,6 +79,7 @@ func _ready() -> void:
 	camera.add_child(body_light)
 	hand_r = _build_hand(1.0)
 	hand_l = _build_hand(-1.0)
+	_model.free()
 	legs.visible = false
 
 ## Au volant : le corps à pied est rangé et ne gêne pas la voiture.
@@ -87,73 +92,40 @@ func sit_in(car: Node3D) -> void:
 
 # ---------------------------------------------------------------- modèle
 
-func _mat(color: Color, rough := 0.85) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = rough
-	return m
-
-func _box(parent: Node3D, pos: Vector3, size: Vector3, m: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+## Maillage du modèle Blender (nœud nommé), prêt à être accroché.
+func _model_part(part_name: String) -> MeshInstance3D:
+	var src: MeshInstance3D = _model.find_child(part_name, true, false)
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = m
-	mi.position = pos
-	mi.rotation_degrees = rot
-	parent.add_child(mi)
+	mi.name = part_name
+	mi.mesh = src.mesh
 	return mi
 
-## Jambes de pantalon et grosses chaussures d'hiver, juste sous la caméra.
+## Jambes de pantalon et bottes d'hiver lacées (modèle Blender), juste sous la caméra.
+## Chaque jambe pend de sa hanche, qui pivote pour la marche.
 func _build_legs() -> void:
 	legs = Node3D.new()
 	add_child(legs)
-	var trousers := _mat(Color(0.17, 0.18, 0.23))
-	var boot := _mat(Color(0.42, 0.26, 0.13), 0.7)
-	var sole := _mat(Color(0.05, 0.05, 0.05))
-	var lace := _mat(Color(0.55, 0.5, 0.4))
-	var snow := _mat(Color(0.75, 0.78, 0.85))
+	legs.add_child(_model_part("Coat"))       # bas du manteau : on voit son ventre en baissant les yeux
 	for sx in [-1.0, 1.0]:
 		var hip := Node3D.new()
-		hip.position = Vector3(sx * 0.11, 0.92, 0.04)
+		hip.position = Vector3(sx * 0.11, 0.92, -0.05)
+		hip.rotation.x = STANCE
 		legs.add_child(hip)
-		_box(hip, Vector3(0, -0.36, 0), Vector3(0.15, 0.74, 0.16), trousers)
-		_box(hip, Vector3(0, -0.72, 0.0), Vector3(0.165, 0.08, 0.175), trousers)          # revers
-		_box(hip, Vector3(0, -0.83, -0.06), Vector3(0.14, 0.13, 0.3), boot)              # tige + pied
-		_box(hip, Vector3(0, -0.785, -0.115), Vector3(0.11, 0.06, 0.11), boot, Vector3(-25, 0, 0))   # cou-de-pied
-		_box(hip, Vector3(0, -0.9, -0.065), Vector3(0.15, 0.025, 0.32), sole)
-		for i in 3:
-			_box(hip, Vector3(0, -0.76 - i * 0.02, -0.1 - i * 0.028), Vector3(0.07, 0.006, 0.008), lace, Vector3(-25, 0, 0))
-		_box(hip, Vector3(0.01 * sx, -0.762, -0.17), Vector3(0.08, 0.012, 0.06), snow)    # neige sur la pointe
+		hip.add_child(_model_part("Leg_L" if sx < 0.0 else "Leg_R"))
 		if sx < 0.0:
 			_leg_l = hip
 		else:
 			_leg_r = hip
 
-## Main gantée (doigts vers -Z, dos de la main vers +Y, origine au creux de la paume) + manche.
+## Main gantée refermée en prise (doigts vers -Z, dos de la main vers +Y, origine au creux
+## de la paume) + manche du manteau, étirée de l'épaule au poignet.
 func _build_hand(side: float) -> Node3D:
 	var h := Node3D.new()
 	h.top_level = true
 	h.visible = false
 	add_child(h)
-	var glove := _mat(Color(0.45, 0.29, 0.16), 0.6)
-	var stitch := _mat(Color(0.45, 0.32, 0.2), 0.6)
-	var coat := _mat(Color(0.14, 0.15, 0.19))
-	_box(h, Vector3(0, 0, 0.0), Vector3(0.085, 0.028, 0.095), glove)                        # paume
-	_box(h, Vector3(0, 0.015, 0.0), Vector3(0.07, 0.003, 0.07), stitch)                      # couture du dos
-	for i in 4:
-		var x := (-0.03 + i * 0.02) * side
-		var ln: float = [0.042, 0.05, 0.047, 0.036][i]
-		_box(h, Vector3(x, 0.0, -0.047 - ln * 0.5), Vector3(0.018, 0.021, ln), glove)          # phalanges
-		_box(h, Vector3(x, -0.016, -0.047 - ln - 0.008), Vector3(0.017, 0.034, 0.017), glove)  # bouts repliés (prise)
-	var thumb := _box(h, Vector3(0.05 * side, -0.012, -0.025), Vector3(0.02, 0.022, 0.055), glove, Vector3(0, 35 * side, 0))
-	thumb.rotation_degrees.z = -20.0 * side
-	_box(h, Vector3(0, 0.002, 0.062), Vector3(0.09, 0.05, 0.04), coat)                      # poignet du manteau
-	var sleeve := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.075, 0.07, 1.0)
-	sleeve.mesh = bm
-	sleeve.material_override = coat
+	h.add_child(_model_part("Hand_R" if side > 0.0 else "Hand_L"))
+	var sleeve := _model_part("Sleeve")     # longueur 1 le long de Z, poignet côté -Z
 	sleeve.top_level = true
 	sleeve.visible = false
 	add_child(sleeve)
@@ -193,10 +165,17 @@ func _animate_walk(delta: float, flat_speed: float) -> void:
 	if signf(sin(_phase)) != signf(before) and _move01 > 0.2:
 		step.emit()
 	var swing := sin(_phase) * 0.42 * minf(_move01, 1.2)
-	_leg_l.rotation.x = swing
-	_leg_r.rotation.x = -swing
-	camera.position = EYE + Vector3(0, absf(cos(_phase)) * 0.03 * minf(_move01, 1.2) - 0.015 * minf(_move01, 1.0), 0)
+	_leg_l.rotation.x = STANCE + swing
+	_leg_r.rotation.x = STANCE - swing
+	camera.position = EYE + _neck(_pitch) + Vector3(0, absf(cos(_phase)) * 0.03 * minf(_move01, 1.2) - 0.015 * minf(_move01, 1.0), 0)
 	camera.rotation = Vector3(_pitch, 0, 0)
+
+## En baissant les yeux, on penche la tête : les yeux avancent et descendent un peu
+## (on voit alors le bout de ses bottes, au-delà du ventre).
+func _neck(pitch: float) -> Vector3:
+	var k := clampf(-pitch / 1.3, 0.0, 1.0)
+	k *= k
+	return Vector3(0, -0.07 * k, -0.2 * k)
 
 ## Position pour les captures : place le chauffeur à pied et oriente le regard.
 func place(pos: Vector3, yaw: float, pitch: float) -> void:
@@ -205,14 +184,15 @@ func place(pos: Vector3, yaw: float, pitch: float) -> void:
 	_pitch = pitch
 	rotation.y = yaw
 	camera.rotation = Vector3(pitch, 0, 0)
+	camera.position = EYE + _neck(pitch)
 
 ## Pas de marche figé à une phase donnée (captures).
 func pose_walk(phase: float, amount := 1.0) -> void:
 	_phase = phase
 	_move01 = amount
 	var swing := sin(_phase) * 0.42 * amount
-	_leg_l.rotation.x = swing
-	_leg_r.rotation.x = -swing
+	_leg_l.rotation.x = STANCE + swing
+	_leg_r.rotation.x = STANCE - swing
 
 # ---------------------------------------------------------------- mains
 

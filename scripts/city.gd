@@ -109,9 +109,9 @@ func _mat(key: String) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.roughness = 1.0
 	match key:
-		"snow": m.albedo_color = Color(0.82, 0.85, 0.9)
-		"road": m.albedo_color = Color(0.42, 0.44, 0.48)
-		"track": m.albedo_color = Color(0.22, 0.23, 0.26)
+		"snow": m.albedo_color = Color(0.93, 0.95, 0.98)
+		"road": m.albedo_color = Color(0.82, 0.84, 0.88)      # neige tassée, à peine plus grise
+		"track": m.albedo_color = Color(0.5, 0.52, 0.56)     # traces de pneus
 		"pole": m.albedo_color = Color(0.12, 0.12, 0.13)
 		"stone": m.albedo_color = Color(0.35, 0.36, 0.38)
 		"bark": m.albedo_color = Color(0.1, 0.08, 0.07)
@@ -132,7 +132,7 @@ func _mat(key: String) -> StandardMaterial3D:
 		"garage_door": m.albedo_color = Color(0.45, 0.45, 0.47)
 		"hedge": m.albedo_color = Color(0.2, 0.28, 0.22)
 		"pine": m.albedo_color = Color(0.16, 0.25, 0.2)
-		"pine_snow": m.albedo_color = Color(0.78, 0.82, 0.86)
+		"pine_snow": m.albedo_color = Color(0.9, 0.93, 0.96)
 		"water": m.albedo_color = Color(0.02, 0.03, 0.05); m.roughness = 0.1
 		"porch":
 			m.albedo_color = Color(1.0, 0.6, 0.25)
