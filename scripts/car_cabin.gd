@@ -257,7 +257,8 @@ func _build_dashboard(car: Node3D) -> void:
 	for sx in [-1.0, 1.0]:                                                              # bas de planche, ouvert au centre
 		part(car, Vector3(sx * 0.515, 0.6, -0.6), Vector3(0.67, 0.18, 0.2), dash)
 	part(car, Vector3(0, 0.53, -0.45), Vector3(0.3, 0.16, 0.18), dash)                  # pied de console
-	part(car, Vector3(0, 0.35, 0.3), Vector3(1.7, 0.1, 3.0), mat("carpet", Color(0.06, 0.06, 0.065)))
+	# moquette : dessus à 0.415, au-dessus du dessous de caisse du modèle (0.40), sinon stries en rendu Compatibilité
+	part(car, Vector3(0, 0.365, 0.3), Vector3(1.7, 0.1, 3.0), mat("carpet", Color(0.06, 0.06, 0.065)))
 	# boîte à gants
 	part(car, Vector3(0.46, 0.79, -0.528), Vector3(0.42, 0.13, 0.01), mat("dash_line", Color(0.14, 0.13, 0.125)))
 	part(car, Vector3(0.46, 0.83, -0.52), Vector3(0.08, 0.015, 0.012), mat("chrome", Color(0.7, 0.72, 0.75), 0.0, false, 1.0, 0.25))
