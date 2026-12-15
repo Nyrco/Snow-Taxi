@@ -4,6 +4,10 @@ extends CharacterBody3D
 const CarPhysics = preload("res://scripts/car_physics.gd")
 const SnowCover = preload("res://scripts/snow_cover.gd")
 const SnowShader = preload("res://shaders/snow_cover.gdshader")
+const CarCabin = preload("res://scripts/car_cabin.gd")
+const CarRadio = preload("res://scripts/car_radio.gd")
+const Climate = preload("res://scripts/climate.gd")
+const Taximeter = preload("res://scripts/taximeter.gd")
 
 signal bumped(strength: float)
 
@@ -26,11 +30,17 @@ var engine_on := true:
 		engine_on = v
 		for l in _headlights:
 			l.visible = v
-		if _dash_light:
-			_dash_light.visible = v
 var wipers_on := false
 var wind := Vector3.ZERO          # vent (repère monde), fourni par main
 var cover = SnowCover.new()
+var radio = CarRadio.new()
+var climate = Climate.new()
+var meter = Taximeter.new()
+var cabin = CarCabin.new()
+var passenger_aboard := false
+var cb_flash := 0.0               # secondes de clignotement de la CB (appel du central)
+var radio_glitch := 0.0           # secondes de brouillage de l'autoradio
+var throttle_input := 0.0
 var brake_input := 0.0
 var sliding := false
 var target_pos := Vector3.ZERO
@@ -45,22 +55,16 @@ var camera: Camera3D
 var mirror_camera: Camera3D
 var passenger_seat: Marker3D
 var _mirror_anchor: Marker3D
-var _wheel: Node3D
-var _wipers: Array[Node3D] = []
-var _gps: Node3D
-var _speedo: Label3D
 var _steer := 0.0
 var _look_yaw := 0.0
 var _look_pitch := 0.0
 var _shake := 0.0
 var _time := 0.0
-var _mats := {}
 var _headlights: Array[Node3D] = []
-var _dash_light: OmniLight3D
-var _wiper_angle := 0.0
-var _wiper_phase := 0.0
 var _snow_mats := {}             # surface -> Array[ShaderMaterial]
 var _noise_tex: NoiseTexture2D
+var _prev_yaw := 0.0
+var _lateral_accel := 0.0
 
 func _ready() -> void:
 	var cs := CollisionShape3D.new()
@@ -70,11 +74,11 @@ func _ready() -> void:
 	cs.position = Vector3(0, 0.75, 0)
 	add_child(cs)
 	floor_snap_length = 0.5
-	_build_body()
-	_build_interior()
+	cabin.build(self)
 	_build_lights()
 	_build_mirror()
 	_build_snow_cover()
+	cabin.build_mist(self, _noise_tex)
 	camera = Camera3D.new()
 	camera.position = Vector3(-0.38, 1.18, 0.15)
 	camera.fov = 72.0
@@ -94,6 +98,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	var throttle := 0.0 if not engine_on else maxf(Input.get_action_strength("accelerate_pad"), 1.0 if Input.is_action_pressed("accelerate_key") else 0.0)
+	throttle_input = throttle
 	brake_input = Input.get_action_strength("brake_pad")
 	if Input.is_action_pressed("brake_key"):
 		brake_input = maxf(brake_input, KEY_BRAKE)
@@ -168,150 +173,37 @@ func _process(delta: float) -> void:
 		_look_yaw + randf_range(-_shake, _shake) * 0.05, 0.0)
 	camera.position.y = 1.18 + bob
 
-	_wheel.rotation.z = -_steer * 2.2
-	if wipers_on and engine_on:
-		_wiper_phase += delta * 2.4
-		_wiper_angle = (0.5 - 0.5 * cos(_wiper_phase)) * 1.6
-	else:
-		_wiper_angle = move_toward(_wiper_angle, 0.0, delta * 2.0)
-		_wiper_phase = 0.0
-	for w in _wipers:
-		w.rotation.z = _wiper_angle
-	_speedo.text = "%d km/h" % int(absf(forward_speed) * 3.6) if engine_on else ""
+	# accélération latérale (pour le désodorisant)
+	var yaw_rate := wrapf(rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.0001)
+	_prev_yaw = rotation.y
+	_lateral_accel = lerpf(_lateral_accel, yaw_rate * forward_speed, delta * 8.0)
+	cb_flash = maxf(0.0, cb_flash - delta)
+	radio_glitch = maxf(0.0, radio_glitch - delta)
+	climate.update(delta, engine_on, passenger_aboard)
+	meter.update(delta, absf(forward_speed) * delta)
 	var wind_local := global_transform.basis.inverse() * wind
-	cover.update(delta, engine_on, forward_speed, wipers_on, wind_local)
+	cover.update(delta, engine_on, forward_speed, wipers_on, wind_local, climate.effective_level(engine_on))
 	_apply_snow_cover()
+	var gps_angle := 0.0
 	if has_target:
 		var to := target_pos - global_position
 		var local := global_transform.basis.inverse() * Vector3(to.x, 0, to.z)
-		_gps.rotation.y = atan2(-local.x, -local.z)
-		_gps.visible = true
-	else:
-		_gps.visible = false
+		gps_angle = atan2(-local.x, -local.z)
+	cabin.update(delta, {
+		"engine_on": engine_on, "steer": _steer, "wipers_on": wipers_on, "speed": forward_speed,
+		"throttle": throttle_input, "heater": climate.effective_level(engine_on), "mist": climate.mist,
+		"radio_text": radio.display(), "radio_index": radio.index, "radio_glitch": radio_glitch > 0.0,
+		"fare": meter.fare, "meter_running": meter.running, "cb_flash": cb_flash,
+		"has_target": has_target, "gps_angle": gps_angle, "lateral_accel": _lateral_accel,
+	})
 	if mirror_camera:
 		mirror_camera.global_transform = _mirror_anchor.global_transform
 
 func _m(key: String, color: Color, emission := 0.0, unshaded := false) -> StandardMaterial3D:
-	if _mats.has(key):
-		return _mats[key]
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.9
-	if emission > 0.0:
-		m.emission_enabled = true
-		m.emission = color
-		m.emission_energy_multiplier = emission
-	if unshaded:
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mats[key] = m
-	return m
+	return cabin.mat(key, color, emission, unshaded)
 
 func _part(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, rot := Vector3.ZERO) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation_degrees = rot
-	parent.add_child(mi)
-	return mi
-
-func _build_body() -> void:
-	var yellow := _m("yellow", Color(0.95, 0.72, 0.1))
-	var dark := _m("dark", Color(0.06, 0.06, 0.07))
-	_part(self, Vector3(0, 0.55, 0), Vector3(1.8, 0.5, 4.4), yellow)                 # caisse
-	_part(self, Vector3(0, 0.82, -1.55), Vector3(1.78, 0.08, 1.3), yellow, Vector3(-4, 0, 0))  # capot
-	_part(self, Vector3(0, 0.88, 1.75), Vector3(1.78, 0.08, 0.9), yellow)             # coffre
-	var trim := _m("trim", Color(0.07, 0.065, 0.06))
-	_part(self, Vector3(0, 1.55, 0.45), Vector3(1.7, 0.04, 1.9), yellow)              # toit
-	_part(self, Vector3(0, 1.52, 0.45), Vector3(1.66, 0.03, 1.86), trim)              # ciel de toit
-	for x in [-0.85, 0.85]:
-		_part(self, Vector3(x, 1.18, -0.6), Vector3(0.07, 0.8, 0.07), trim, Vector3(30, 0, 0))  # montants avant
-		_part(self, Vector3(x, 1.18, 0.45), Vector3(0.06, 0.7, 0.06), trim)                        # montants milieu
-		_part(self, Vector3(x, 1.18, 1.35), Vector3(0.07, 0.7, 0.07), trim, Vector3(-25, 0, 0))     # montants arrière
-		_part(self, Vector3(x, 0.82, 0.3), Vector3(0.06, 0.12, 2.6), trim)                         # bas des vitres
-	for wx in [-0.8, 0.8]:
-		for wz in [-1.4, 1.4]:
-			var w := _part(self, Vector3(wx, 0.33, wz), Vector3(0.25, 0.66, 0.66), dark)
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.6, 0.7, 0.8, 0.07)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.1
-	_part(self, Vector3(0, 1.17, -0.6), Vector3(1.66, 0.8, 0.01), glass, Vector3(30, 0, 0))
-
-func _build_interior() -> void:
-	var dash_mat := _m("dash", Color(0.09, 0.08, 0.08))
-	var seat_mat := _m("seat", Color(0.18, 0.12, 0.1))
-	_part(self, Vector3(0, 0.82, -0.72), Vector3(1.7, 0.24, 0.45), dash_mat)
-	_part(self, Vector3(0, 0.35, 0.3), Vector3(1.7, 0.1, 3.0), dash_mat)   # plancher
-	for x in [-0.4, 0.4]:
-		_part(self, Vector3(x, 0.55, 0.2), Vector3(0.55, 0.15, 0.55), seat_mat)
-		_part(self, Vector3(x, 0.82, 0.5), Vector3(0.55, 0.5, 0.12), seat_mat, Vector3(-10, 0, 0))
-	_part(self, Vector3(0, 0.55, 1.0), Vector3(1.6, 0.15, 0.55), seat_mat)   # banquette arrière
-	_part(self, Vector3(0, 0.95, 1.3), Vector3(1.6, 0.7, 0.12), seat_mat, Vector3(-10, 0, 0))
-	# volant
-	var col := Node3D.new()
-	col.position = Vector3(-0.38, 0.9, -0.4)
-	col.rotation_degrees = Vector3(62, 0, 0)
-	add_child(col)
-	_wheel = Node3D.new()
-	col.add_child(_wheel)
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.135
-	torus.outer_radius = 0.165
-	torus.rings = 12
-	torus.ring_segments = 6
-	var tm := MeshInstance3D.new()
-	tm.mesh = torus
-	tm.material_override = dash_mat
-	_wheel.add_child(tm)
-	_part(_wheel, Vector3.ZERO, Vector3(0.32, 0.03, 0.04), dash_mat)
-	# compteur & GPS (lumière verte)
-	_speedo = Label3D.new()
-	_speedo.font_size = 32
-	_speedo.pixel_size = 0.0012
-	_speedo.modulate = Color(0.5, 1.0, 0.6)
-	_speedo.position = Vector3(-0.1, 0.96, -0.6)
-	_speedo.rotation_degrees = Vector3(-25, 0, 0)
-	add_child(_speedo)
-	var gps_base := Node3D.new()
-	gps_base.position = Vector3(0.2, 0.97, -0.62)
-	add_child(gps_base)
-	_part(gps_base, Vector3(0, -0.02, 0), Vector3(0.16, 0.02, 0.16), dash_mat)
-	_gps = Node3D.new()
-	_gps.position = Vector3(0, 0.02, 0)
-	gps_base.add_child(_gps)
-	var prism := PrismMesh.new()
-	prism.size = Vector3(0.06, 0.1, 0.015)
-	var arrow := MeshInstance3D.new()
-	arrow.mesh = prism
-	arrow.rotation_degrees = Vector3(-90, 0, 0)
-	arrow.material_override = _m("gps", Color(0.3, 1.0, 0.5), 3.0)
-	_gps.add_child(arrow)
-	# essuie-glaces
-	for x in [-0.7, 0.05]:
-		var pivot := Node3D.new()
-		pivot.position = Vector3(x, 0.96, -0.74)
-		pivot.rotation_degrees = Vector3(30, 0, 0)
-		add_child(pivot)
-		var holder := Node3D.new()
-		pivot.add_child(holder)
-		_part(holder, Vector3(0.3, 0, 0), Vector3(0.6, 0.02, 0.02), _m("dark", Color.BLACK))
-		_wipers.append(holder)
-	var dash_light := OmniLight3D.new()
-	_dash_light = dash_light
-	dash_light.position = Vector3(-0.1, 1.05, -0.5)
-	dash_light.light_color = Color(1.0, 0.75, 0.45)
-	dash_light.light_energy = 0.12
-	dash_light.omni_range = 1.4
-	add_child(dash_light)
-	var dome := OmniLight3D.new()     # plafonnier arrière, juste assez pour deviner le passager
-	dome.position = Vector3(0.1, 1.45, 0.7)
-	dome.light_color = Color(1.0, 0.8, 0.6)
-	dome.light_energy = 0.18
-	dome.omni_range = 1.6
-	add_child(dome)
+	return cabin.part(parent, pos, size, mat, rot)
 
 func _build_lights() -> void:
 	for x in [-0.65, 0.65]:

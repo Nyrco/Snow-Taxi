@@ -1,17 +1,43 @@
 extends Node
-## Sons générés : vent, moteur, grésillement radio. Aucun fichier audio.
+## Sons générés : vent, moteur, ventilation, autoradio (musique / parasites), CB. Aucun fichier audio.
 
 const RATE := 22050.0
+# Radio Nocturne : la mineur — fa — do — sol, arpèges lents
+const CHORDS := [[220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [130.81, 164.81, 196.0], [196.0, 246.94, 293.66]]
+const ARP := [0, 1, 2, 1, 2, 0]
+const NOTE_LEN := 0.42
+
 var speed := 0.0
 var engine_on := true
 var wind_strength := 0.3   # 0..1
+var radio_kind := ""       # "", "music", "static"
+var fan_level := 0         # 0..3
+
 var _player: AudioStreamPlayer
 var _playback: AudioStreamGeneratorPlayback
 var _phase := 0.0
 var _wind := 0.0
 var _wind2 := 0.0
+var _fan := 0.0
 var _t := 0.0
 var _static := 0.0
+# musique
+var _note_t := 0.0
+var _note_i := 0
+var _note_freq := 220.0
+var _note_phase := 0.0
+var _bass_phase := 0.0
+var _echo := PackedFloat32Array()
+var _echo_i := 0
+# fréquence perdue
+var _lost := 0.0
+var _sweep_phase := 0.0
+var _beep_phase := 0.0
+var _fan_gain := 0.0
+var _radio_gain := 0.0
+
+func _init() -> void:
+	_echo.resize(int(0.33 * RATE))
 
 func _ready() -> void:
 	var gen := AudioStreamGenerator.new()
@@ -31,18 +57,61 @@ func _process(delta: float) -> void:
 	if _playback == null:
 		return
 	_static = maxf(0.0, _static - delta)
-	var freq := 32.0 + absf(speed) * 3.5
 	var frames := _playback.get_frames_available()
 	for i in frames:
-		_t += 1.0 / RATE
-		_phase = fmod(_phase + freq / RATE, 1.0)
-		var engine := 0.0 if not engine_on else (sin(TAU * _phase) + 0.45 * sin(2.0 * TAU * _phase) + 0.2 * sin(3.0 * TAU * _phase)) * 0.06
-		var n := randf_range(-1.0, 1.0)
-		_wind = _wind * 0.996 + n * 0.004
-		_wind2 = _wind2 * 0.9 + n * 0.1
-		var gust := 0.35 + wind_strength * 1.1
-		var wind := (_wind * 3.5 + _wind2 * 0.03) * gust
-		var s := engine + wind
-		if _static > 0.0:
-			s += n * 0.12 * minf(_static, 1.0) * (0.6 + 0.4 * sin(_t * 60.0))
-		_playback.push_frame(Vector2(s, s))
+		var v := next_sample()
+		_playback.push_frame(Vector2(v, v))
+
+## Un échantillon du mélange (moteur, vent, ventilation, autoradio, CB).
+func next_sample() -> float:
+	var dt := 1.0 / RATE
+	_t += dt
+	var n := randf_range(-1.0, 1.0)
+	# moteur
+	_phase = fmod(_phase + (32.0 + absf(speed) * 3.5) * dt, 1.0)
+	var engine := 0.0
+	if engine_on:
+		engine = (sin(TAU * _phase) + 0.45 * sin(2.0 * TAU * _phase) + 0.2 * sin(3.0 * TAU * _phase)) * 0.06
+	# vent
+	_wind = _wind * 0.996 + n * 0.004
+	_wind2 = _wind2 * 0.9 + n * 0.1
+	var wind := (_wind * 3.5 + _wind2 * 0.03) * (0.35 + wind_strength * 1.1)
+	# ventilation : souffle doux
+	_fan_gain += (fan_level * 0.035 - _fan_gain) * 0.0005
+	_fan = _fan * 0.85 + n * 0.15
+	var s := engine + wind + _fan * _fan_gain * 2.8
+	# autoradio
+	var music_on := radio_kind == "music"
+	var lost_on := radio_kind == "static"
+	_radio_gain += ((1.0 if (music_on or lost_on) else 0.0) - _radio_gain) * 0.001
+	if _radio_gain > 0.001:
+		var r := 0.0
+		if music_on:
+			_note_t += dt
+			if _note_t >= NOTE_LEN:
+				_note_t = 0.0
+				_note_i += 1
+				var chord: Array = CHORDS[int(_note_i / ARP.size()) % CHORDS.size()]
+				_note_freq = chord[ARP[_note_i % ARP.size()]] * (2.0 if _note_i % 12 >= 6 else 1.0)
+			_note_phase = fmod(_note_phase + _note_freq * dt, 1.0)
+			var env := exp(-_note_t * 4.0)
+			var tone := (sin(TAU * _note_phase) + 0.25 * sin(3.0 * TAU * _note_phase)) * env * 0.05
+			var root: float = CHORDS[int(_note_i / ARP.size()) % CHORDS.size()][0]
+			_bass_phase = fmod(_bass_phase + root * 0.5 * dt, 1.0)
+			tone += sin(TAU * _bass_phase) * 0.02
+			var echoed := _echo[_echo_i]
+			_echo[_echo_i] = tone + echoed * 0.45
+			_echo_i = (_echo_i + 1) % _echo.size()
+			r = tone + echoed * 0.5 + n * 0.004
+		elif lost_on:
+			_lost = _lost * 0.7 + n * 0.3
+			_sweep_phase = fmod(_sweep_phase + (260.0 + 140.0 * sin(_t * 0.23)) * dt, 1.0)
+			r = _lost * 0.05 + sin(TAU * _sweep_phase) * 0.012 * (0.5 + 0.5 * sin(_t * 0.7))
+			if fmod(_t, 4.3) < 0.6 and fmod(_t * 6.0, 1.0) < 0.5:   # bips lointains
+				_beep_phase = fmod(_beep_phase + 880.0 * dt, 1.0)
+				r += sin(TAU * _beep_phase) * 0.015
+		s += r * _radio_gain
+	# CB du central
+	if _static > 0.0:
+		s += n * 0.12 * minf(_static, 1.0) * (0.6 + 0.4 * sin(_t * 60.0))
+	return s

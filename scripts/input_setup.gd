@@ -17,6 +17,8 @@ static func setup() -> void:
 	_add("choice_2", [_key(KEY_2), _key(KEY_KP_2), _button(JOY_BUTTON_DPAD_RIGHT), _button(JOY_BUTTON_RIGHT_SHOULDER)])
 	_add("engine", [_key(KEY_E), _button(JOY_BUTTON_Y)])
 	_add("wipers", [_key(KEY_R), _button(JOY_BUTTON_X)])
+	_add("radio", [_key(KEY_T), _button(JOY_BUTTON_DPAD_UP)])
+	_add("heater", [_key(KEY_H), _button(JOY_BUTTON_DPAD_DOWN)])
 	_add("restart", [_key(KEY_ENTER), _button(JOY_BUTTON_START)])
 	_add("release_mouse", [_key(KEY_ESCAPE)])
 

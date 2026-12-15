@@ -18,6 +18,8 @@ Jeu semi-horreur en 3D low poly (Godot 4.3). Vous êtes chauffeur de taxi dans u
 | Répondre au client | 1 / 2 | LB / RB (ou croix ←/→) |
 | Moteur (marche / arrêt) | E | Y |
 | Essuie-glaces (marche / arrêt) | R | X |
+| Autoradio (Radio Nocturne → Fréquence perdue → arrêt) | T | Croix ↑ |
+| Chauffage / désembuage (0 → 1 → 2 → 3 → 0) | H | Croix ↓ |
 | Libérer la souris | Échap | |
 
 La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'environ 30 km/h.
@@ -30,10 +32,20 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Les essuie-glaces (moteur allumé uniquement) nettoient la zone qu'ils balaient ; la neige reste dans les coins.
 - Réglages : `scripts/snow_cover.gd` (vitesses d'accumulation), `scripts/weather.gd` (vent).
 
+## Habitacle, radio et chauffage
+- Tableau de bord complet : compteur et compte-tours à aiguilles, jauge d'essence, voyants (huile, batterie, phares, chauffage), volant 3 branches qui tourne, levier de vitesses, frein à main, sièges, banquette arrière, contre-portes avec manivelles, pare-soleil, plafonnier, désodorisant sapin.
+- Autoradio (moteur allumé seulement) : **94.7 Radio Nocturne** (musique calme) et **107.3 Fréquence perdue** (parasites, balayages, bips). L'écran se brouille quand il se passe quelque chose d'étrange.
+- Radio CB du central (« CANAL 14 ») séparée de l'autoradio : son voyant clignote à chaque appel.
+- Buée : les vitres s'embuent peu à peu (deux fois plus vite avec un passager). Le chauffage (3 vitesses, voyants et bruit de soufflerie) l'enlève et dégivre aussi le pare-brise.
+- Taximètre : prise en charge 3,10 €, 1,25 €/km, 0,60 €/min à l'arrêt ; affiche LIBRE / OCCUPÉ.
+- Boussole GPS sur le tableau de bord qui pointe vers la destination.
+- Réglages : `scripts/car_cabin.gd` (modèle), `scripts/climate.gd`, `scripts/car_radio.gd`, `scripts/taximeter.gd`.
+
 ## Structure
 - `scripts/main.gd` : assemble la nuit (ville, taxi, courses, interface, son).
 - `scripts/city.gd` : quartier pavillonnaire procédural (pavillons, jardins, sapins), adresses, lampadaires.
-- `scripts/car.gd` + `car_physics.gd` : conduite et habitacle (vue intérieure, rétroviseur réel).
+- `scripts/car.gd` + `car_physics.gd` : conduite, phares, rétroviseur réel, neige sur la voiture.
+- `scripts/car_cabin.gd` : modèle 3D de la voiture et de l'habitacle, animations du tableau de bord.
 - `scripts/ride_manager.gd` : déroulement des courses (machine à états).
 - `scripts/passengers.gd` : **les clients et leurs dialogues**. C'est ici qu'on ajoute des histoires.
 - `scripts/atmosphere.gd` : nuit, brouillard volumétrique, neige.

@@ -7,6 +7,9 @@ const RideManager = preload("res://scripts/ride_manager.gd")
 const Passengers = preload("res://scripts/passengers.gd")
 const SnowCover = preload("res://scripts/snow_cover.gd")
 const Weather = preload("res://scripts/weather.gd")
+const CarRadio = preload("res://scripts/car_radio.gd")
+const Climate = preload("res://scripts/climate.gd")
+const Taximeter = preload("res://scripts/taximeter.gd")
 
 var failures := 0
 
@@ -29,6 +32,10 @@ func _init() -> void:
 	test_cover_wipers()
 	test_cover_engine_on_and_driving()
 	test_cover_wind_side()
+	test_radio()
+	test_climate()
+	test_heater_melts_windshield()
+	test_taximeter()
 	if failures == 0:
 		print("ALL TESTS PASSED")
 	else:
@@ -200,3 +207,73 @@ func test_cover_wind_side() -> void:
 	var c = SnowCover.new()
 	_run_cover(c, 15.0, false, 0.0, false, Vector3(3.0, 0, 0))  # vent venant de la gauche, soufflant vers +x
 	check(c.get_level("left") > c.get_level("right") + 0.1, "la vitre au vent se couvre plus vite (G %.2f / D %.2f)" % [c.get_level("left"), c.get_level("right")])
+
+func test_radio() -> void:
+	print("autoradio")
+	var r = CarRadio.new()
+	check(not r.on and r.display() == "", "éteinte au départ, écran vide")
+	r.press()
+	check(r.on and r.kind() == "music", "1er appui : Radio Nocturne (musique)")
+	check(r.display().contains("94.7"), "l'écran affiche la fréquence (%s)" % r.display())
+	r.press()
+	check(r.kind() == "static", "2e appui : Fréquence perdue (parasites)")
+	r.press()
+	check(not r.on and r.kind() == "", "3e appui : éteinte")
+
+func test_climate() -> void:
+	print("chauffage / buée")
+	var c = Climate.new()
+	for i in 4:
+		c.cycle()
+	check(c.level == 0, "4 appuis : retour à l'arrêt")
+	for i in 600:
+		c.update(0.1, true, false)
+	check(c.mist > 0.5 and c.mist < 0.8, "chauffage coupé, 60 s seul : buée partielle (%.2f)" % c.mist)
+	var c2 = Climate.new()
+	for i in 600:
+		c2.update(0.1, true, true)
+	check(c2.mist > c.mist + 0.2, "avec un passager, la buée vient plus vite (%.2f)" % c2.mist)
+	c2.level = 3
+	for i in 60:
+		c2.update(0.1, true, true)
+	check(c2.mist < 0.05, "chauffage à 3 : buée dissipée en 6 s (%.2f)" % c2.mist)
+	var c3 = Climate.new()
+	c3.mist = 0.8
+	c3.level = 3
+	for i in 100:
+		c3.update(0.1, false, false)
+	check(c3.mist >= 0.8, "moteur coupé : le chauffage ne souffle pas")
+	check(c3.effective_level(false) == 0 and c3.effective_level(true) == 3, "puissance effective selon le moteur")
+
+func test_heater_melts_windshield() -> void:
+	print("chauffage : dégivrage du pare-brise")
+	var c = SnowCover.new()
+	_run_cover(c, 60.0, false, 0.0, false)
+	var t := 0.0
+	while t < 30.0:
+		c.update(0.1, true, 0.0, false, Vector3.ZERO, 3)
+		t += 0.1
+	check(c.get_level("windshield") < 0.3, "chauffage à 3 : la neige du pare-brise fond (%.2f)" % c.get_level("windshield"))
+	check(c.get_level("left") > 0.9, "les vitres latérales ne sont pas dégivrées")
+	var c2 = SnowCover.new()
+	_run_cover(c2, 60.0, false, 0.0, false)
+	_run_cover(c2, 30.0, true, 0.0, false)
+	check(c2.get_level("windshield") > 0.9, "sans chauffage, le pare-brise reste couvert")
+
+func test_taximeter() -> void:
+	print("taximètre")
+	var m = Taximeter.new()
+	m.update(10.0, 500.0)
+	check(is_equal_approx(m.fare, 0.0) and not m.running, "à l'arrêt : rien ne tourne")
+	m.start()
+	check(is_equal_approx(m.fare, Taximeter.BASE_FARE), "prise en charge : %.2f €" % Taximeter.BASE_FARE)
+	m.update(60.0, 1000.0)
+	check(is_equal_approx(m.fare, Taximeter.BASE_FARE + Taximeter.PER_KM), "1 km en 1 min : + %.2f €" % Taximeter.PER_KM)
+	m.update(60.0, 0.0)
+	check(is_equal_approx(m.fare, Taximeter.BASE_FARE + Taximeter.PER_KM + Taximeter.PER_MIN_WAIT), "1 min d'attente : + %.2f €" % Taximeter.PER_MIN_WAIT)
+	var total: float = m.fare
+	m.stop()
+	m.update(60.0, 1000.0)
+	check(is_equal_approx(m.fare, total) and not m.running, "arrêté : le montant reste affiché")
+	m.start()
+	check(is_equal_approx(m.fare, Taximeter.BASE_FARE), "nouvelle course : remise à zéro")

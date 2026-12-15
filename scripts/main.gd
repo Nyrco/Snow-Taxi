@@ -78,6 +78,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		audio.radio_burst(0.1)
 	elif event.is_action_pressed("wipers"):
 		car.wipers_on = not car.wipers_on
+	elif event.is_action_pressed("radio"):
+		car.radio.press()
+	elif event.is_action_pressed("heater"):
+		car.climate.cycle()
 	elif event.is_action_pressed("choice_1"):
 		rm.choose(0)
 	elif event.is_action_pressed("choice_2"):
@@ -91,6 +95,8 @@ func _process(delta: float) -> void:
 	_update_snowfall()
 	audio.speed = car.forward_speed
 	audio.engine_on = car.engine_on
+	audio.radio_kind = car.radio.kind() if car.engine_on else ""
+	audio.fan_level = car.climate.effective_level(car.engine_on)
 	audio.wind_strength = weather.strength01()
 	_update_flicker(delta)
 	if not _started:
@@ -116,6 +122,8 @@ func _update_objective() -> void:
 	var near: bool = dist < 25.0 and (rm.state == S.TO_PICKUP or rm.state == S.TO_DROPOFF or rm.state == S.RETURN_DEPOT)
 	if not car.engine_on:
 		hud.set_hint("Moteur coupé — E / Y pour démarrer")
+	elif car.climate.mist > 0.45 and car.climate.level == 0:
+		hud.set_hint("Buée — H / croix ↓ : chauffage")
 	else:
 		hud.set_hint("Arrêtez-vous ici" if near else "")
 
@@ -155,6 +163,7 @@ func _on_event(name: String) -> void:
 	match name:
 		"radio":
 			audio.radio_burst()
+			car.cb_flash = 3.0
 		"board":
 			_clear(waiting_figure)
 			waiting_figure = null
@@ -162,6 +171,8 @@ func _on_event(name: String) -> void:
 			car.passenger_seat.add_child(seated_figure)
 			seated_figure.position = Vector3(0, -0.55, 0)
 			car.mirror_hides_passenger = rm.current.strange.has("no_reflection")
+			car.passenger_aboard = true
+			car.meter.start()
 		"alight":
 			if seated_figure:
 				var fig := seated_figure
@@ -174,14 +185,20 @@ func _on_event(name: String) -> void:
 					c.layers = 1
 				get_tree().create_timer(6.0).timeout.connect(func(): _clear(fig))
 			car.mirror_hides_passenger = false
+			car.passenger_aboard = false
+			car.meter.stop()
 		"vanish":
 			_clear(seated_figure)
 			seated_figure = null
 			car.mirror_hides_passenger = false
+			car.passenger_aboard = false
+			car.meter.stop()
+			car.radio_glitch = 2.0
 			_flicker_near(1.2)
 		"flicker":
 			_flicker_near(1.8)
 			audio.radio_burst(0.8)
+			car.radio_glitch = 1.5
 		"night_over":
 			beacon.visible = false
 			car.has_target = false
