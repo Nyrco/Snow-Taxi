@@ -5,6 +5,8 @@ extends RefCounted
 
 const MistShader = preload("res://shaders/mist.gdshader")
 const DoorRules = preload("res://scripts/door_rules.gd")
+const TaxiModel = preload("res://models/taxi.glb")
+const WHEEL_RADIUS := 0.315
 
 var wheel: Node3D
 var wipers: Array[Node3D] = []
@@ -34,6 +36,8 @@ var door_handle_in: Marker3D     # poignée intérieure
 var door_pull: Marker3D          # tirette de l'accoudoir (pour refermer de l'intérieur)
 var door_edge: Marker3D          # haut de la portière, côté arrière (pour la pousser de l'extérieur)
 var dome_light: OmniLight3D
+var wheels: Array[Node3D] = []
+var _wheel_spin := 0.0
 
 var _mats := {}
 var _backlit_labels: Array[Label3D] = []
@@ -135,44 +139,22 @@ func build(car: Node3D) -> void:
 
 func _build_body(car: Node3D) -> void:
 	var yellow := mat("yellow", Color(0.95, 0.72, 0.1), 0.0, false, 0.3, 0.45)
-	var dark := mat("dark", Color(0.05, 0.05, 0.06))
-	var trim := mat("trim", Color(0.07, 0.065, 0.06))
 	var chrome := mat("chrome", Color(0.7, 0.72, 0.75), 0.0, false, 1.0, 0.25)
-	# caisse en pièces : l'habitacle reste creux
-	part(car, Vector3(0, 0.24, 0), Vector3(1.8, 0.16, 4.4), dark)                        # soubassement
-	part(car, Vector3(0, 0.56, -1.56), Vector3(1.8, 0.52, 1.3), yellow)                  # compartiment moteur
-	part(car, Vector3(0, 0.58, 1.83), Vector3(1.8, 0.56, 0.75), yellow)                  # coffre
-	part(car, Vector3(0.89, 0.58, 0.15), Vector3(0.04, 0.52, 2.65), yellow)            # flanc droit
-	part(car, Vector3(-0.89, 0.58, -0.705), Vector3(0.04, 0.52, 0.41), yellow)          # flanc gauche, devant la portière
-	part(car, Vector3(-0.89, 0.58, 0.9475), Vector3(0.04, 0.52, 1.055), yellow)         # flanc gauche, portière arrière
+	# carrosserie modélisée dans Blender (tools/blender/build_taxi.py)
+	var model: Node3D = TaxiModel.instantiate()
+	model.name = "TaxiModel"
+	car.add_child(model)
+	for nm in ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]:
+		wheels.append(model.find_child(nm, true, false))
 	_build_driver_door(car, yellow, chrome)
-	# capot creusé entre deux ailes, bossage central
-	part(car, Vector3(0, 0.83, -1.55), Vector3(1.4, 0.07, 1.3), yellow, Vector3(-4, 0, 0))
-	for x in [-0.79, 0.79]:
-		part(car, Vector3(x, 0.86, -1.55), Vector3(0.24, 0.1, 1.32), yellow, Vector3(-4, 0, 0))
-	part(car, Vector3(0, 0.875, -1.5), Vector3(0.45, 0.04, 1.1), yellow, Vector3(-4, 0, 0))
-	part(car, Vector3(0, 0.62, -2.21), Vector3(1.2, 0.18, 0.02), dark)                   # calandre
-	part(car, Vector3(0, 0.45, -2.23), Vector3(1.82, 0.12, 0.08), chrome)               # pare-chocs
-	part(car, Vector3(0, 0.45, 2.23), Vector3(1.82, 0.12, 0.08), chrome)
-	part(car, Vector3(0, 0.9, -0.86), Vector3(1.72, 0.04, 0.14), dark)                   # baie d'essuie-glaces
-	part(car, Vector3(0, 0.88, 1.75), Vector3(1.78, 0.08, 0.9), yellow)                  # coffre
-	part(car, Vector3(0, 1.55, 0.45), Vector3(1.7, 0.04, 1.9), yellow)                   # toit
+	var body_door: Node3D = model.find_child("DriverDoor", true, false)
+	body_door.reparent(door, true)
 	part(car, Vector3(0, 1.52, 0.45), Vector3(1.66, 0.03, 1.86), mat("headliner", Color(0.16, 0.15, 0.14)))
-	# lanterne TAXI sur le toit
-	part(car, Vector3(0, 1.64, 0.35), Vector3(0.55, 0.14, 0.18), mat("taxi_sign", Color(1.0, 0.85, 0.4), 2.0))
-	for x in [-0.85, 0.85]:
-		part(car, Vector3(x, 1.18, -0.6), Vector3(0.07, 0.8, 0.08), trim, Vector3(30, 0, 0))     # montants avant
-		part(car, Vector3(x, 1.18, 0.45), Vector3(0.06, 0.7, 0.07), trim)                         # montants milieu
-		part(car, Vector3(x, 1.18, 1.35), Vector3(0.07, 0.7, 0.08), trim, Vector3(-25, 0, 0))     # montants arrière
-		part(car, Vector3(x, 1.5, 0.4), Vector3(0.06, 0.05, 2.0), trim)                           # haut de portes
-	# rétroviseurs extérieurs
-	for sx in [-1.0, 1.0]:
-		part(car, Vector3(sx * 0.93, 0.97, -0.52), Vector3(0.12, 0.04, 0.06), dark)
-		part(car, Vector3(sx * 1.04, 1.0, -0.52), Vector3(0.16, 0.12, 0.1), yellow)
-		part(car, Vector3(sx * 1.04, 1.0, -0.468), Vector3(0.13, 0.09, 0.004), mat("side_mirror", Color(0.25, 0.28, 0.32), 0.0, false, 1.0, 0.05))
-	for wx in [-0.8, 0.8]:
-		for wz in [-1.4, 1.4]:
-			part(car, Vector3(wx, 0.33, wz), Vector3(0.25, 0.66, 0.66), dark)
+	# appuis de vitres intérieurs (la ligne de ceinture du modèle monte à 0,95)
+	var sill := mat("door_panel", Color(0.1, 0.09, 0.085))
+	part(car, Vector3(0.835, 0.9, 0.42), Vector3(0.04, 0.1, 2.0), sill)
+	part(car, Vector3(-0.835, 0.9, 0.93), Vector3(0.04, 0.1, 1.0), sill)
+	part(door, Vector3(-0.835, 0.9, -0.04) - DoorRules.HINGE, Vector3(0.04, 0.1, 0.9), sill)
 	var glass := StandardMaterial3D.new()
 	glass.albedo_color = Color(0.6, 0.7, 0.8, 0.06)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -180,15 +162,20 @@ func _build_body(car: Node3D) -> void:
 	glass.metallic_specular = 0.8
 	part(car, Vector3(0, 1.17, -0.6), Vector3(1.66, 0.8, 0.01), glass, Vector3(30, 0, 0))
 
+## Roues du modèle : rotation selon la vitesse, braquage des roues avant.
+func update_wheels(delta: float, speed: float, steer: float) -> void:
+	_wheel_spin = wrapf(_wheel_spin - speed / WHEEL_RADIUS * delta, -TAU, TAU)
+	for i in wheels.size():
+		var w := wheels[i]
+		var yaw := -steer * deg_to_rad(28.0) if i < 2 else 0.0
+		w.rotation = Vector3(_wheel_spin, yaw, 0.0)
+
 ## Portière conducteur : tout ce qui est dessus est enfant du pivot « door ».
 func _build_driver_door(car: Node3D, yellow: Material, chrome: Material) -> void:
 	door = node(car, DoorRules.HINGE)
 	var h := DoorRules.HINGE
 	var panel := mat("door_panel", Color(0.1, 0.09, 0.085))
 	var insert := mat("door_insert", Color(0.18, 0.12, 0.09))
-	part(door, Vector3(-0.89, 0.58, -0.04) - h, Vector3(0.04, 0.52, 0.92), yellow)         # tôle
-	part(door, Vector3(-0.915, 0.86, 0.3) - h, Vector3(0.02, 0.03, 0.12), chrome)          # poignée extérieure
-	part(door, Vector3(-0.905, 0.86, 0.3) - h, Vector3(0.012, 0.045, 0.14), mat("dark", Color(0.05, 0.05, 0.06)))
 	part(door, Vector3(-0.865, 0.62, -0.05) - h, Vector3(0.04, 0.44, 0.9), panel)           # contre-porte
 	part(door, Vector3(-0.845, 0.66, -0.05) - h, Vector3(0.01, 0.2, 0.7), insert)
 	part(door, Vector3(-0.82, 0.76, 0.0) - h, Vector3(0.07, 0.035, 0.42), panel)            # accoudoir
@@ -199,7 +186,7 @@ func _build_driver_door(car: Node3D, yellow: Material, chrome: Material) -> void
 	glass.albedo_color = Color(0.6, 0.7, 0.8, 0.05)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.roughness = 0.05
-	part(door, Vector3(-0.875, 1.19, -0.03) - h, Vector3(0.006, 0.6, 0.9), glass)
+	part(door, Vector3(-0.862, 1.21, -0.04) - h, Vector3(0.006, 0.54, 0.88), glass)
 	# prises pour les mains (orientation = main : doigts vers -Z, dos de la main vers +Y)
 	door_handle_out = _grip(Vector3(-0.955, 0.84, 0.3) - h, Basis(Vector3(0, 0, -1), Vector3(0, -1, 0), Vector3(-1, 0, 0)))   # paume vers le haut, doigts dans la poignée
 	door_handle_in = _grip(Vector3(-0.8, 0.84, -0.35) - h, Basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Vector3(1, 0, 0)))

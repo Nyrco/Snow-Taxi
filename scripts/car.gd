@@ -193,6 +193,7 @@ func _process(delta: float) -> void:
 	var wind_local := global_transform.basis.inverse() * wind
 	cover.update(delta, engine_on, forward_speed, wipers_on, wind_local, climate.effective_level(engine_on))
 	_apply_snow_cover()
+	cabin.update_wheels(delta, forward_speed, _steer)
 	var gps_angle := 0.0
 	if has_target:
 		var to := target_pos - global_position
@@ -215,9 +216,9 @@ func _part(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, rot := Ve
 	return cabin.part(parent, pos, size, mat, rot)
 
 func _build_lights() -> void:
-	for x in [-0.65, 0.65]:
+	for x in [-0.63, 0.63]:          # devant les doubles phares ronds du modèle
 		var l := SpotLight3D.new()
-		l.position = Vector3(x, 0.7, -2.25)
+		l.position = Vector3(x, 0.63, -2.36)
 		l.rotation_degrees = Vector3(-4, 0, 0)
 		l.light_color = Color(1.0, 0.95, 0.8)
 		l.light_energy = 5.0
@@ -227,8 +228,6 @@ func _build_lights() -> void:
 		l.light_volumetric_fog_energy = 1.5
 		add_child(l)
 		_headlights.append(l)
-		_part(self, Vector3(x, 0.65, -2.2), Vector3(0.3, 0.12, 0.02), _m("headlamp", Color(1, 0.95, 0.8), 4.0))
-		_part(self, Vector3(x, 0.65, 2.21), Vector3(0.3, 0.12, 0.02), _m("taillamp", Color(0.9, 0.05, 0.05), 3.0))
 
 func _build_mirror() -> void:
 	var vp := SubViewport.new()
@@ -281,7 +280,7 @@ func _build_snow_cover() -> void:
 	m.set_shader_parameter("pivot_a", Vector2((-0.7 + 0.83) / 1.66, 0.5 + 0.2425 / 0.8))
 	m.set_shader_parameter("pivot_b", Vector2((0.05 + 0.83) / 1.66, 0.5 + 0.2425 / 0.8))
 	# capot
-	_snow_overlay("hood", Vector3(0, 0.868, -1.55), Vector3(-94, 0, 0), Vector2(1.72, 1.25), 0.04)
+	_snow_overlay("hood", Vector3(0, 0.852, -1.55), Vector3(-94.7, 0, 0), Vector2(1.5, 1.25), 0.04)
 	# vitres latérales avant et arrière
 	for side in [["left", -0.87], ["right", 0.87]]:
 		var front := _snow_overlay(side[0], Vector3(side[1], 1.19, -0.03), Vector3(0, 90, 0), Vector2(0.9, 0.6), 0.05)
@@ -291,7 +290,7 @@ func _build_snow_cover() -> void:
 			front.position -= cabin.door.position
 		_snow_overlay(side[0], Vector3(side[1], 1.19, 0.9), Vector3(0, 90, 0), Vector2(0.85, 0.6), 0.05)
 	# lunette arrière (visible dans le rétroviseur)
-	_snow_overlay("rear", Vector3(0, 1.18, 1.45), Vector3(-25, 0, 0), Vector2(1.66, 0.72), 0.05)
+	_snow_overlay("rear", Vector3(0, 1.18, 1.45), Vector3(-25, 0, 0), Vector2(1.5, 0.62), 0.05)
 
 func _snow_overlay(surface: String, pos: Vector3, rot: Vector3, size: Vector2, self_lit: float) -> MeshInstance3D:
 	var mat := ShaderMaterial.new()

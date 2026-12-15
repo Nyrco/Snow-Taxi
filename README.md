@@ -51,11 +51,21 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Boussole GPS sur le tableau de bord qui pointe vers la destination.
 - Réglages : `scripts/car_cabin.gd` (modèle), `scripts/climate.gd`, `scripts/car_radio.gd`, `scripts/taximeter.gd`.
 
+## Le taxi (modèle Blender)
+- Carrosserie de berline années 80 modélisée dans Blender par script : `tools/blender/build_taxi.py` → `models/taxi.glb` (~26 000 triangles). Caisse « loftée » puis lissée, pavillon avec ouvertures de vitres arrondies, roues et enjoliveurs tournés, pare-chocs chromés enveloppants, calandre, doubles phares ronds, feux arrière, damier, lanterne TAXI, plaques « TX 042 ».
+- Nœuds utilisés par le jeu : `DriverDoor` (origine à la charnière, accrochée à la portière animée), `Wheel_FL/FR/RL/RR` (tournent avec la vitesse, les roues avant braquent).
+- Le pare-brise et la vitre de la portière restent ceux du jeu (neige, buée, essuie-glaces). L'habitacle reste construit dans `car_cabin.gd`.
+- Régénérer (Blender 4, `python3-numpy` pour l'export glTF) :
+```
+blender -b -P tools/blender/build_taxi.py -- models/taxi.glb [dossier_apercus]
+```
+  puis rouvrir le projet dans Godot pour réimporter.
+
 ## Structure
 - `scripts/main.gd` : assemble la nuit (ville, taxi, courses, interface, son).
 - `scripts/city.gd` : quartier pavillonnaire procédural (pavillons, jardins, sapins), adresses, lampadaires.
 - `scripts/car.gd` + `car_physics.gd` : conduite, phares, rétroviseur réel, neige sur la voiture.
-- `scripts/car_cabin.gd` : modèle 3D de la voiture et de l'habitacle (portière conducteur mobile), animations du tableau de bord.
+- `scripts/car_cabin.gd` : habitacle, intégration du modèle Blender (portière conducteur mobile), animations du tableau de bord.
 - `scripts/player.gd` + `door_rules.gd` : le chauffeur à pied (jambes, mains, séquences pour monter / descendre).
 - `scripts/ride_manager.gd` : déroulement des courses (machine à états).
 - `scripts/passengers.gd` : **les clients et leurs dialogues**. C'est ici qu'on ajoute des histoires.
@@ -66,4 +76,5 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 ```
 godot --headless --path . -s tests/run_tests.gd
 godot --headless --path . -s tests/play_walk.gd     # descendre, marcher, remonter, en temps réel
+xvfb-run godot --path . -s tests/screenshot_taxi.gd -- <dossier>   # le taxi vu de dehors
 ```
