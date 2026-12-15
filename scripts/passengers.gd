@@ -5,11 +5,11 @@ static func list() -> Array:
 	return [
 		{
 			"name": "Mme Arsène",
-			"radio": "Central à 14. Une course au 4, rue du Port. Une dame âgée, elle attend sous le lampadaire.",
-			"pickup": "Rue du Port 4", "dropoff": "Hôpital Saint-Gall",
+			"radio": "Central à 14. Une course au 4, allée des Bouleaux. Une dame âgée, elle attend devant chez elle.",
+			"pickup": "4, allée des Bouleaux", "dropoff": "Clinique Saint-Gall",
 			"strange": [],
 			"lines": [
-				{"wait": 3.0, "text": "Bonsoir. À l'hôpital, s'il vous plaît. Ne roulez pas trop vite."},
+				{"wait": 3.0, "text": "Bonsoir. À la clinique, s'il vous plaît. Ne roulez pas trop vite."},
 				{"wait": 6.0, "text": "Ça fait combien de temps qu'il neige, d'après vous ?",
 					"choices": ["Depuis ce matin, je crois.", "Je ne sais plus trop."],
 					"replies": ["Ce matin... Oui. C'est ce que tout le monde dit. Tous les matins.", "Moi non plus. Plus personne ne sait."]},
@@ -21,10 +21,10 @@ static func list() -> Array:
 		{
 			"name": "Homme en costume",
 			"radio": "Central à 14... Café Lumen. Un client en costume. Il a demandé votre numéro. Personnellement.",
-			"pickup": "Café Lumen", "dropoff": "Gare du Nord",
+			"pickup": "Café Lumen", "dropoff": "Halte du Nord",
 			"strange": ["no_reflection"],
 			"lines": [
-				{"wait": 3.0, "text": "La gare. Le dernier train ne m'attendra pas."},
+				{"wait": 3.0, "text": "La halte du Nord. Le dernier train ne m'attendra pas."},
 				{"wait": 9.0, "text": "Vous regardez souvent dans votre rétroviseur ?",
 					"choices": ["C'est mon métier.", "Pourquoi cette question ?"],
 					"replies": ["Alors vous avez déjà remarqué. C'est bien.", "Pour rien. Regardez la route."]},
@@ -40,7 +40,7 @@ static func list() -> Array:
 			"strange": ["vanish"],
 			"lines": [
 				{"wait": 3.0, "text": "Je veux rentrer à la maison. Impasse des Saules."},
-				{"wait": 8.0, "text": "Maman a laissé la lumière allumée pour moi.",
+				{"wait": 8.0, "text": "Maman a laissé la lumière du porche allumée pour moi.",
 					"choices": ["Elle doit t'attendre.", "Tu es sortie toute seule ?"],
 					"replies": ["Oui. Depuis longtemps.", "Je suis sortie jouer dans la neige. Juste un peu."]},
 				{"wait": 9.0, "text": "Vous pouvez éteindre les phares ? Ils me font mal aux yeux."},
@@ -70,8 +70,8 @@ static func list() -> Array:
 		},
 		{
 			"name": "Le dernier client",
-			"radio": "C...ntral à 14... rue des Tilleuls, numéro 9... il dit... qu'il vous connaît...",
-			"pickup": "Rue des Tilleuls 9", "dropoff": "Dépôt Central",
+			"radio": "C...ntral à 14... 9, rue des Tilleuls... il dit... qu'il vous connaît...",
+			"pickup": "9, rue des Tilleuls", "dropoff": "Dépôt Central",
 			"strange": ["no_reflection", "vanish"],
 			"lines": [
 				{"wait": 3.0, "text": "Au dépôt. Vous connaissez le chemin."},

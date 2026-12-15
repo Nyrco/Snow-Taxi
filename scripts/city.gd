@@ -1,5 +1,5 @@
 extends RefCounted
-## Ville procédurale low poly : grille de blocs, rues enneigées, lampadaires orange.
+## Quartier pavillonnaire low poly : pavillons enneigés, jardins, haies, sapins, lampadaires orange.
 
 const BLOCKS := 7
 const BLOCK := 40.0
@@ -8,25 +8,33 @@ const PITCH := BLOCK + STREET          # 52 m d'un centre de rue à l'autre
 const ROAD_HALF := STREET * 0.5
 const ADDRESS_OFFSET := 23.0           # du centre du bloc vers la voie, côté trottoir
 const DEPOT := "Dépôt Central"
-const EMPTY_LOT := Vector2i(6, 6)
 const CEMETERY := Vector2i(6, 3)
 
 ## nom -> [bloc x, bloc z, côté]  (n = -z, s = +z, e = +x, w = -x)
 const ADDRESS_TABLE := {
 	"Dépôt Central": [0, 0, "s"],
-	"Rue du Port 4": [5, 1, "w"],
-	"Hôpital Saint-Gall": [2, 5, "n"],
+	"4, allée des Bouleaux": [5, 1, "w"],
+	"Clinique Saint-Gall": [2, 5, "n"],
 	"Café Lumen": [4, 4, "e"],
-	"Gare du Nord": [6, 0, "n"],
+	"Halte du Nord": [6, 0, "n"],
 	"École Jules-Ferry": [1, 3, "e"],
 	"Impasse des Saules": [6, 6, "s"],
 	"Pharmacie de garde": [2, 1, "e"],
 	"Pont Gris": [0, 6, "w"],
-	"Rue des Tilleuls 9": [5, 5, "w"],
-	"Hôtel Borealis": [3, 2, "n"],
+	"9, rue des Tilleuls": [5, 5, "w"],
+	"Motel Borealis": [3, 2, "n"],
 	"Église Sainte-Claire": [4, 0, "s"],
 	"Bar L'Ours Blanc": [1, 5, "e"],
 	"Cimetière Est": [6, 3, "w"],
+}
+
+## Ce qui se trouve sur la parcelle de chaque adresse.
+const LANDMARK := {
+	"Dépôt Central": "depot", "4, allée des Bouleaux": "house", "Clinique Saint-Gall": "clinic",
+	"Café Lumen": "shop", "Halte du Nord": "station", "École Jules-Ferry": "school",
+	"Impasse des Saules": "empty", "Pharmacie de garde": "pharmacy", "Pont Gris": "bridge",
+	"9, rue des Tilleuls": "house", "Motel Borealis": "shop", "Église Sainte-Claire": "church",
+	"Bar L'Ours Blanc": "shop", "Cimetière Est": "cemetery",
 }
 
 const SIDE_DIR := {"n": Vector3(0, 0, -1), "s": Vector3(0, 0, 1), "e": Vector3(1, 0, 0), "w": Vector3(-1, 0, 0)}
@@ -65,32 +73,33 @@ func side_dir(name: String) -> Vector3:
 func build(parent: Node3D) -> void:
 	rng.seed = 1337
 	_build_ground(parent)
-	var address_sides := {}
+	var address_at := {}      # Vector3i(bx, bz, côté) -> nom
 	for n in ADDRESS_TABLE:
 		var e: Array = ADDRESS_TABLE[n]
-		address_sides[Vector2i(e[0], e[1])] = address_sides.get(Vector2i(e[0], e[1]), []) + [e[2]]
-	var windows: Array[Transform3D] = []
+		address_at[_side_key(e[0], e[1], e[2])] = n
+	var lit: Array[Transform3D] = []
+	var dark: Array[Transform3D] = []
 	for bx in BLOCKS:
 		for bz in BLOCKS:
 			var b := Vector2i(bx, bz)
 			var c := block_center(bx, bz)
 			_box(parent, c + Vector3(0, 0.075, 0), Vector3(BLOCK, 0.15, BLOCK), _mat("snow"), false)
-			if b == EMPTY_LOT:
-				_build_empty_lot(parent, c)
-			elif b == CEMETERY:
+			if b == CEMETERY:
 				_build_cemetery(parent, c)
 			else:
-				_build_buildings(parent, c, windows)
+				_build_houses(parent, bx, bz, address_at, lit, dark)
 			for side in ["n", "s", "e", "w"]:
-				if b == EMPTY_LOT and side != "s":
-					continue
 				_build_lamp(parent, c, side)
-				if not address_sides.get(b, []).has(side) and rng.randf() < 0.25:
+				if not address_at.has(_side_key(bx, bz, side)) and rng.randf() < 0.2:
 					_build_parked_car(parent, c, side)
-	_build_windows(parent, windows)
+	_build_window_multimesh(parent, lit, "window")
+	_build_window_multimesh(parent, dark, "window_dark")
 	for n in ADDRESS_TABLE:
 		_build_sign(parent, n)
 	_build_bounds(parent)
+
+static func _side_key(bx: int, bz: int, side: String) -> Vector3i:
+	return Vector3i(bx, bz, "nsew".find(side))
 
 # ---------------------------------------------------------------- matériaux
 
@@ -114,10 +123,33 @@ func _mat(key: String) -> StandardMaterial3D:
 		"window":
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_color = Color(1.0, 0.78, 0.45)
+		"window_dark":
+			m.albedo_color = Color(0.05, 0.06, 0.09)
+			m.roughness = 0.2
+		"roof": m.albedo_color = Color(0.8, 0.82, 0.88)
+		"roof_edge": m.albedo_color = Color(0.25, 0.16, 0.13)
+		"door": m.albedo_color = Color(0.2, 0.12, 0.08)
+		"garage_door": m.albedo_color = Color(0.45, 0.45, 0.47)
+		"hedge": m.albedo_color = Color(0.2, 0.28, 0.22)
+		"pine": m.albedo_color = Color(0.16, 0.25, 0.2)
+		"pine_snow": m.albedo_color = Color(0.78, 0.82, 0.86)
+		"water": m.albedo_color = Color(0.02, 0.03, 0.05); m.roughness = 0.1
+		"porch":
+			m.albedo_color = Color(1.0, 0.6, 0.25)
+			m.emission_enabled = true
+			m.emission = Color(1.0, 0.55, 0.2)
+			m.emission_energy_multiplier = 6.0
+		"cross_red":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = Color(1.0, 0.15, 0.1)
+		"cross_green":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = Color(0.2, 1.0, 0.35)
 		_:
 			if key.begins_with("wall"):
-				var palette := [Color(0.22, 0.2, 0.22), Color(0.18, 0.2, 0.25), Color(0.28, 0.22, 0.18),
-					Color(0.2, 0.23, 0.2), Color(0.3, 0.29, 0.3)]
+				# crépis de pavillons, teintes passées
+				var palette := [Color(0.62, 0.56, 0.47), Color(0.5, 0.52, 0.55), Color(0.45, 0.5, 0.58),
+					Color(0.6, 0.48, 0.36), Color(0.55, 0.3, 0.25), Color(0.68, 0.66, 0.6)]
 				m.albedo_color = palette[int(key.substr(4)) % palette.size()]
 			elif key.begins_with("car"):
 				var cars := [Color(0.35, 0.05, 0.05), Color(0.1, 0.15, 0.3), Color(0.15, 0.15, 0.15), Color(0.3, 0.3, 0.32)]
@@ -194,61 +226,216 @@ func _build_bounds(parent: Node3D) -> void:
 			[Vector3(s + ROAD_HALF + 2, 1.5, s * 0.5), Vector3(2, 3, s + 24)]]:
 		_box(parent, data[0], data[1], _mat("snow"), false)
 
-# ---------------------------------------------------------------- bâtiments
+# ---------------------------------------------------------------- pavillons
 
-func _build_buildings(parent: Node3D, c: Vector3, windows: Array[Transform3D]) -> void:
-	var lots := [Vector3(-10, 0, -10), Vector3(10, 0, -10), Vector3(-10, 0, 10), Vector3(10, 0, 10)]
-	if rng.randf() < 0.3:
-		lots = [Vector3(0, 0, 0)]
+## 8 parcelles par bloc : 3 côté nord, 3 côté sud, 1 à l'est, 1 à l'ouest. Chaque maison regarde sa rue.
+func _build_houses(parent: Node3D, bx: int, bz: int, address_at: Dictionary,
+		lit: Array[Transform3D], dark: Array[Transform3D]) -> void:
+	var c := block_center(bx, bz)
+	var lots := [["n", -13.3], ["n", 0.0], ["n", 13.3], ["s", -13.3], ["s", 0.0], ["s", 13.3], ["e", 0.0], ["w", 0.0]]
 	for lot in lots:
-		var big: bool = lots.size() == 1
-		var w := rng.randf_range(26.0, 32.0) if big else rng.randf_range(12.0, 16.5)
-		var d := rng.randf_range(26.0, 32.0) if big else rng.randf_range(12.0, 16.5)
-		var h := rng.randf_range(7.0, 30.0)
-		var pos: Vector3 = c + lot + Vector3(0, h * 0.5, 0)
-		_box(parent, pos, Vector3(w, h, d), _mat("wall%d" % rng.randi_range(0, 4)), true)
-		_box(parent, pos + Vector3(0, h * 0.5 + 0.15, 0), Vector3(w + 0.3, 0.3, d + 0.3), _mat("snow"), false)
-		_collect_windows(pos, Vector3(w, h, d), windows)
+		var side: String = lot[0]
+		var dir: Vector3 = SIDE_DIR[side]
+		var tangent := Vector3(-dir.z, 0, dir.x)
+		var lot_origin: Vector3 = c + dir * BLOCK * 0.5 + tangent * float(lot[1])   # milieu du bord de la parcelle, côté rue
+		var basis := Basis.looking_at(-dir, Vector3.UP)                              # +Z local = vers la rue
+		var key := _side_key(bx, bz, side)
+		var kind := "house"
+		if lot[1] == 0.0 and address_at.has(key):
+			kind = LANDMARK[address_at[key]]
+		var frame := Transform3D(basis, lot_origin)
+		match kind:
+			"house": _house(parent, frame, 12.5, lit, dark, address_at.has(key) and lot[1] == 0.0)
+			"empty": _empty_lot(parent, frame)
+			"bridge": _bridge(parent, frame)
+			_: _landmark(parent, frame, kind, lit, dark)
 
-func _collect_windows(pos: Vector3, size: Vector3, windows: Array[Transform3D]) -> void:
-	var floors := int(size.y / 3.5)
-	for face in 4:
-		var normal: Vector3 = [Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)][face]
-		var width: float = size.x if face < 2 else size.z
-		var depth: float = size.z if face < 2 else size.x
-		var tangent := Vector3(normal.z, 0, -normal.x)
-		var cols := int(width / 3.0)
-		var basis := Basis.looking_at(-normal, Vector3.UP)
-		for f in range(1, floors):
-			for col in cols:
-				if rng.randf() > 0.12:
-					continue
-				var along := -width * 0.5 + 1.5 + col * 3.0
-				var p := pos + normal * (depth * 0.5 + 0.03) + tangent * along \
-					+ Vector3(0, -size.y * 0.5 + f * 3.5 - 1.0, 0)
-				windows.append(Transform3D(basis, p))
+## Place une boîte dans le repère d'une parcelle (x = le long de la rue, z = vers la rue, origine au bord du trottoir).
+func _lbox(parent: Node3D, frame: Transform3D, local: Vector3, size: Vector3, mat: Material, collide := false, rot_y := 0.0) -> MeshInstance3D:
+	var mi := _box(parent, frame * local, size, mat, collide)
+	var target: Node3D = mi.get_parent() if collide else mi
+	target.transform = Transform3D(frame.basis * Basis(Vector3.UP, rot_y), frame * local)
+	return mi
 
-func _build_windows(parent: Node3D, windows: Array[Transform3D]) -> void:
+func _house(parent: Node3D, frame: Transform3D, lot_w: float, lit: Array[Transform3D], dark: Array[Transform3D], porch_on: bool) -> void:
+	var w := rng.randf_range(7.0, 9.0)
+	var d := rng.randf_range(6.5, 8.0)
+	var floors := 1 if rng.randf() < 0.45 else 2
+	var h := 3.0 * floors
+	var rh := rng.randf_range(2.2, 3.2)
+	var shift := rng.randf_range(-1.0, 1.0)
+	var front := -6.0                      # façade à 6 m du trottoir
+	var cz := front - d * 0.5
+	var wall := _mat("wall%d" % rng.randi_range(0, 5))
+	_lbox(parent, frame, Vector3(shift, h * 0.5, cz), Vector3(w, h, d), wall, true)
+	# toit à deux pans enneigé, faîtage parallèle à la rue
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(d + 0.9, rh, w + 0.7)
+	roof.mesh = pm
+	roof.material_override = _mat("roof")
+	roof.transform = frame * Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(shift, h + rh * 0.5, cz))
+	parent.add_child(roof)
+	_lbox(parent, frame, Vector3(shift, h + 0.05, cz), Vector3(w + 0.7, 0.12, d + 0.9), _mat("roof_edge"))
+	_lbox(parent, frame, Vector3(shift + w * 0.25, h + rh * 0.75, cz - d * 0.15), Vector3(0.6, 1.6, 0.6), _mat("roof_edge"))
+	# porte, lampe de porche
+	var door_x := shift + rng.randf_range(-w * 0.25, w * 0.25)
+	_lbox(parent, frame, Vector3(door_x, 1.05, front + 0.04), Vector3(1.0, 2.1, 0.08), _mat("door"))
+	if porch_on or rng.randf() < 0.35:
+		_lbox(parent, frame, Vector3(door_x + 0.8, 2.3, front + 0.1), Vector3(0.2, 0.3, 0.2), _mat("porch"))
+		var porch := OmniLight3D.new()
+		porch.position = frame * Vector3(door_x + 0.8, 2.1, front + 0.7)
+		porch.light_color = Color(1.0, 0.6, 0.3)
+		porch.light_energy = 1.6
+		porch.omni_range = 5.5
+		porch.light_volumetric_fog_energy = 0.5
+		porch.distance_fade_enabled = true
+		porch.distance_fade_begin = 70.0
+		porch.distance_fade_length = 15.0
+		parent.add_child(porch)
+	# fenêtres de façade et de pignon (quelques-unes allumées)
+	for f in floors:
+		var y := 1.6 + f * 3.0
+		for wx in [-w * 0.32, w * 0.32, 0.0]:
+			if f == 0 and absf(shift + wx - door_x) < 1.3:
+				continue
+			_window(frame, Vector3(shift + wx, y, front + 0.03), 0.0, lit, dark, 0.15)
+		for sx in [-1.0, 1.0]:
+			_window(frame, Vector3(shift + sx * (w * 0.5 + 0.03), y, cz), sx * PI * 0.5, lit, dark, 0.1)
+	# garage
+	var garage_side := 0.0
+	if w < 8.2 and rng.randf() < 0.55:
+		garage_side = 1.0 if shift < 0.0 else -1.0
+		var gx := shift + garage_side * (w * 0.5 + 1.8)
+		_lbox(parent, frame, Vector3(gx, 1.4, front - 3.0), Vector3(3.6, 2.8, 6.0), wall, true)
+		_lbox(parent, frame, Vector3(gx, 2.88, front - 3.0), Vector3(3.8, 0.18, 6.2), _mat("snow"))
+		_lbox(parent, frame, Vector3(gx, 1.1, front + 0.03), Vector3(2.8, 2.2, 0.08), _mat("garage_door"))
+	# haie basse en bordure de jardin, ouverte devant l'allée
+	var gap := door_x if garage_side == 0.0 else shift + garage_side * (w * 0.5 + 1.8)
+	var half := lot_w * 0.5 - 0.3
+	for seg in [[-half, gap - 1.6], [gap + 1.6, half]]:
+		var a: float = seg[0]
+		var b: float = seg[1]
+		if b - a > 0.5:
+			_lbox(parent, frame, Vector3((a + b) * 0.5, 0.55, -0.6), Vector3(b - a, 1.1, 0.7), _mat("hedge"), true)
+			_lbox(parent, frame, Vector3((a + b) * 0.5, 1.13, -0.6), Vector3(b - a + 0.05, 0.08, 0.75), _mat("snow"))
+	# boîte aux lettres
+	_lbox(parent, frame, Vector3(gap + 1.2, 0.5, -0.3), Vector3(0.08, 1.0, 0.08), _mat("pole"))
+	_lbox(parent, frame, Vector3(gap + 1.2, 1.05, -0.3), Vector3(0.35, 0.25, 0.45), _mat("car%d" % rng.randi_range(0, 3)))
+	# sapin dans le jardin
+	if rng.randf() < 0.65:
+		var tx := (half - 1.6) * (1.0 if rng.randf() < 0.5 else -1.0)
+		if absf(tx - gap) > 2.5:
+			_pine(parent, frame * Vector3(tx, 0, -3.0), rng.randf_range(3.5, 6.5))
+
+func _window(frame: Transform3D, local: Vector3, rot_y: float, lit: Array[Transform3D], dark: Array[Transform3D], lit_chance: float) -> void:
+	var t := frame * Transform3D(Basis(Vector3.UP, rot_y), local)
+	if rng.randf() < lit_chance:
+		lit.append(t)
+	else:
+		dark.append(t)
+
+func _pine(parent: Node3D, base: Vector3, height: float) -> void:
+	_box(parent, base + Vector3(0, 0.6, 0), Vector3(0.3, 1.2, 0.3), _mat("bark"), true)
+	for i in 3:
+		var cone := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = height * (0.32 - i * 0.07)
+		cm.height = height * 0.45
+		cm.radial_segments = 7
+		cm.rings = 1
+		cone.mesh = cm
+		cone.material_override = _mat("pine_snow" if i == 2 else "pine")
+		cone.position = base + Vector3(0, 1.0 + i * height * 0.22 + cm.height * 0.5, 0)
+		parent.add_child(cone)
+
+func _build_window_multimesh(parent: Node3D, windows: Array[Transform3D], mat_key: String) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	var q := QuadMesh.new()
-	q.size = Vector2(1.2, 1.6)
+	q.size = Vector2(1.1, 1.3)
 	mm.mesh = q
 	mm.instance_count = windows.size()
 	for i in windows.size():
 		mm.set_instance_transform(i, windows[i])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	mmi.material_override = _mat("window")
+	mmi.material_override = _mat(mat_key)
 	parent.add_child(mmi)
 
-func _build_empty_lot(parent: Node3D, c: Vector3) -> void:
-	# Impasse des Saules : il n'y a rien. Juste un arbre mort.
+## Impasse des Saules : une parcelle vide entre deux pavillons. Juste des arbres morts.
+func _empty_lot(parent: Node3D, frame: Transform3D) -> void:
 	for i in 3:
-		var p := c + Vector3(rng.randf_range(-12, 12), 0, rng.randf_range(-12, 8))
-		_box(parent, p + Vector3(0, 2.5, 0), Vector3(0.4, 5, 0.4), _mat("bark"), true)
-		_box(parent, p + Vector3(0.8, 4.2, 0), Vector3(1.8, 0.2, 0.2), _mat("bark"), false)
-		_box(parent, p + Vector3(-0.5, 3.4, 0.3), Vector3(1.2, 0.18, 0.18), _mat("bark"), false)
+		var p := frame * Vector3(rng.randf_range(-4.5, 4.5), 0, rng.randf_range(-12.0, -3.0))
+		_box(parent, p + Vector3(0, 2.5, 0), Vector3(0.35, 5, 0.35), _mat("bark"), true)
+		_box(parent, p + Vector3(0.7, 4.2, 0), Vector3(1.6, 0.18, 0.18), _mat("bark"), false)
+		_box(parent, p + Vector3(-0.5, 3.4, 0.3), Vector3(1.1, 0.16, 0.16), _mat("bark"), false)
+	# une vieille boîte aux lettres, seule
+	_lbox(parent, frame, Vector3(1.5, 0.5, -0.3), Vector3(0.08, 1.0, 0.08), _mat("pole"))
+	_lbox(parent, frame, Vector3(1.5, 1.05, -0.3), Vector3(0.35, 0.25, 0.45), _mat("car0"), false, 0.15)
+
+## Pont Gris : un parapet de pierre au-dessus d'un ruisseau noir.
+func _bridge(parent: Node3D, frame: Transform3D) -> void:
+	_lbox(parent, frame, Vector3(0, 0.05, -7.0), Vector3(12.0, 0.1, 12.0), _mat("water"))
+	for x in [-6.0, 6.0]:
+		_lbox(parent, frame, Vector3(x, 0.6, -7.0), Vector3(0.6, 1.2, 12.0), _mat("stone"), true)
+	_lbox(parent, frame, Vector3(0, 0.6, -0.8), Vector3(12.0, 1.2, 0.6), _mat("stone"), true)
+
+## Petits bâtiments de quartier : commerces, clinique, école, église, dépôt, halte.
+func _landmark(parent: Node3D, frame: Transform3D, kind: String, lit: Array[Transform3D], dark: Array[Transform3D]) -> void:
+	var front := -4.0
+	match kind:
+		"church":
+			_lbox(parent, frame, Vector3(0, 3.5, front - 7.0), Vector3(8.0, 7.0, 14.0), _mat("stone"), true)
+			var roof := MeshInstance3D.new()
+			var pm := PrismMesh.new()
+			pm.size = Vector3(8.8, 3.5, 14.4)
+			roof.mesh = pm
+			roof.material_override = _mat("roof")
+			roof.transform = frame * Transform3D(Basis.IDENTITY, Vector3(0, 8.75, front - 7.0))
+			parent.add_child(roof)
+			_lbox(parent, frame, Vector3(0, 7.0, front - 0.5), Vector3(3.2, 14.0, 3.2), _mat("stone"), true)
+			var spire := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.0
+			cm.bottom_radius = 2.3
+			cm.height = 6.0
+			cm.radial_segments = 4
+			spire.mesh = cm
+			spire.material_override = _mat("roof")
+			spire.transform = frame * Transform3D(Basis(Vector3.UP, PI * 0.25), Vector3(0, 17.0, front - 0.5))
+			parent.add_child(spire)
+			_lbox(parent, frame, Vector3(0, 1.5, front + 1.12), Vector3(1.6, 3.0, 0.1), _mat("door"))
+		"school":
+			_lbox(parent, frame, Vector3(0, 2.2, front - 4.5), Vector3(12.0, 4.4, 9.0), _mat("wall1"), true)
+			_lbox(parent, frame, Vector3(0, 4.5, front - 4.5), Vector3(12.4, 0.2, 9.4), _mat("snow"))
+			for x in [-4.5, -1.5, 1.5, 4.5]:
+				_window(frame, Vector3(x, 2.4, front + 0.03), 0.0, lit, dark, 0.0)
+			_lbox(parent, frame, Vector3(0, 1.1, front + 0.04), Vector3(1.8, 2.2, 0.08), _mat("door"))
+		"station":
+			_lbox(parent, frame, Vector3(0, 0.4, front - 4.0), Vector3(12.0, 0.8, 5.0), _mat("stone"), true)
+			for x in [-5.0, 5.0]:
+				_lbox(parent, frame, Vector3(x, 2.0, front - 4.0), Vector3(0.2, 2.4, 0.2), _mat("pole"))
+			_lbox(parent, frame, Vector3(0, 3.3, front - 4.0), Vector3(12.0, 0.2, 4.0), _mat("snow"))
+			_lbox(parent, frame, Vector3(0, 0.2, front - 9.0), Vector3(12.0, 0.15, 0.3), _mat("pole"))
+			_lbox(parent, frame, Vector3(0, 0.2, front - 10.5), Vector3(12.0, 0.15, 0.3), _mat("pole"))
+		"depot":
+			_lbox(parent, frame, Vector3(0, 2.6, front - 6.0), Vector3(12.0, 5.2, 12.0), _mat("wall4"), true)
+			_lbox(parent, frame, Vector3(0, 5.3, front - 6.0), Vector3(12.4, 0.2, 12.4), _mat("snow"))
+			_lbox(parent, frame, Vector3(-2.8, 1.8, front + 0.04), Vector3(4.2, 3.6, 0.08), _mat("garage_door"))
+			_lbox(parent, frame, Vector3(2.8, 1.8, front + 0.04), Vector3(4.2, 3.6, 0.08), _mat("garage_door"))
+			_lbox(parent, frame, Vector3(0, 4.3, front + 0.1), Vector3(0.3, 0.3, 0.3), _mat("porch"))
+		_:   # commerce, clinique, pharmacie
+			var wall := _mat("wall5") if kind == "clinic" else _mat("wall%d" % rng.randi_range(0, 3))
+			_lbox(parent, frame, Vector3(0, 2.3, front - 4.0), Vector3(10.0, 4.6, 8.0), wall, true)
+			_lbox(parent, frame, Vector3(0, 4.7, front - 4.0), Vector3(10.4, 0.2, 8.4), _mat("snow"))
+			_lbox(parent, frame, Vector3(-2.0, 1.5, front + 0.03), Vector3(4.5, 2.0, 0.06), _mat("window" if rng.randf() < 0.6 else "window_dark"))
+			_lbox(parent, frame, Vector3(2.5, 1.1, front + 0.04), Vector3(1.2, 2.2, 0.08), _mat("door"))
+			if kind == "clinic" or kind == "pharmacy":
+				var cross := _mat("cross_red" if kind == "clinic" else "cross_green")
+				_lbox(parent, frame, Vector3(3.5, 3.6, front + 0.15), Vector3(1.0, 0.3, 0.1), cross)
+				_lbox(parent, frame, Vector3(3.5, 3.6, front + 0.15), Vector3(0.3, 1.0, 0.1), cross)
 
 func _build_cemetery(parent: Node3D, c: Vector3) -> void:
 	for side in [Vector3(0, 0, 19), Vector3(0, 0, -19)]:

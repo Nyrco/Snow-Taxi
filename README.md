@@ -1,6 +1,6 @@
 # Snow Taxi
 
-Jeu semi-horreur en 3D low poly (Godot 4.3). Vous êtes chauffeur de taxi dans une ville où il fait toujours nuit et où la neige ne s'arrête jamais. Cinq courses par nuit. Certains clients ne sont pas tout à fait... des clients.
+Jeu semi-horreur en 3D low poly (Godot 4.3). Vous êtes chauffeur de taxi dans un quartier pavillonnaire où il fait toujours nuit et où la neige ne s'arrête jamais. Cinq courses par nuit. Certains clients ne sont pas tout à fait... des clients.
 
 ## Lancer
 1. Installer **Godot 4.3** (ou plus récent, version standard).
@@ -32,7 +32,7 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 
 ## Structure
 - `scripts/main.gd` : assemble la nuit (ville, taxi, courses, interface, son).
-- `scripts/city.gd` : ville procédurale, adresses, lampadaires.
+- `scripts/city.gd` : quartier pavillonnaire procédural (pavillons, jardins, sapins), adresses, lampadaires.
 - `scripts/car.gd` + `car_physics.gd` : conduite et habitacle (vue intérieure, rétroviseur réel).
 - `scripts/ride_manager.gd` : déroulement des courses (machine à états).
 - `scripts/passengers.gd` : **les clients et leurs dialogues**. C'est ici qu'on ajoute des histoires.
