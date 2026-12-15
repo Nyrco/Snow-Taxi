@@ -30,8 +30,9 @@ ARCH_R = 0.375
 SILL = 0.33
 BELT = 0.95
 ROOF = 1.575
-HINGE = (-0.89, 0.0, -0.5)
-DOOR_Z = (-0.5, 0.42)
+# portières : (nom du nœud, côté, avant, arrière) ; charnière sur le bord avant
+DOORS = [("DriverDoor", -1, -0.5, 0.42), ("DoorFR", 1, -0.5, 0.42),
+         ("DoorRL", -1, 0.42, 1.25), ("DoorRR", 1, 0.42, 1.25)]
 WS_BASE = (-0.8, 0.82)      # bas du pare-brise du jeu (z, y), incliné à 60° sur l'horizontale
 WS_TOP = (-0.4, 1.516)
 RW_TOP = (1.30, 1.506)      # lunette arrière du jeu
@@ -304,11 +305,14 @@ body = loft("Body", [[(x, y, z) for x, y in lower_ring(w, h, b)] for z, w, h, b 
 subsurf(body, 2)
 apply_all(body)
 
+ARCHES = []
 cabin_cut = cutter(box("CutCabin", (0, 1.2, 0.4), (1.71, 1.6, 2.4), None), "Interior")       # habitacle creux
 boolean(body, cabin_cut)
 for zc in (-WHEEL_Z, WHEEL_Z):                                                     # passages de roue
     for sx in (-1, 1):
-        boolean(body, cylinder_cut("CutArch", (sx * 0.8, WHEEL_Y, zc), ARCH_R, 0.5))
+        arch = cylinder_cut("CutArch", (sx * 0.8, WHEEL_Y, zc), ARCH_R, 0.5)
+        ARCHES.append(arch)
+        boolean(body, arch)
 SEAM = 0.006
 seams = [((0, 0.9, -0.86), (1.9, 0.12, SEAM)), ((0, 0.93, 1.7), (1.9, 0.12, SEAM))]   # capot, malle
 for sx in (-1, 1):
@@ -320,24 +324,62 @@ seams.append(((0, 0.63, -2.31), (1.64, 0.17, 0.1)))   # logement calandre + phar
 for c, s in seams:
     boolean(body, cutter(box("CutSeam", c, s, None), "Grille"))
 
-# portière conducteur : une copie de la caisse, gardée seulement dans la boîte de la portière
-door = body.copy()
-door.data = body.data.copy()
-door.name = "DriverDoor"
-scene.collection.objects.link(door)
-door.modifiers.clear()
-DOOR_C = (-0.9, (SILL - 0.05 + BELT + 0.02) / 2, (DOOR_Z[0] + DOOR_Z[1]) / 2)
-DOOR_S = (0.14, BELT + 0.07 - SILL, DOOR_Z[1] - DOOR_Z[0])
-boolean(door, cutter(box("CutDoorIn", DOOR_C, DOOR_S, None)), "INTERSECT")
-boolean(door, cabin_cut)
-boolean(body, cutter(box("CutDoorGap", DOOR_C, (DOOR_S[0], DOOR_S[1] + 0.002, DOOR_S[2] + SEAM * 2), None)))
+# portières : une copie de la caisse, gardée seulement dans la boîte de chaque portière
+DOOR_OBJ = {}
+DOOR_SPEC = {}
+for name, sx, z0, z1 in DOORS:
+    d = body.copy()
+    d.data = body.data.copy()
+    d.name = name
+    scene.collection.objects.link(d)
+    d.modifiers.clear()
+    c = (sx * 0.9, (SILL - 0.05 + BELT + 0.02) / 2, (z0 + z1) / 2)
+    sz = (0.14, BELT + 0.07 - SILL, z1 - z0)
+    boolean(d, cutter(box("CutDoorIn", c, sz, None)), "INTERSECT")
+    boolean(d, cabin_cut)
+    for arch in ARCHES:                       # les portières arrière épousent le passage de roue
+        boolean(d, arch)
+    boolean(body, cutter(box("CutDoorGap", c, (sz[0], sz[1] + 0.002, sz[2] + SEAM * 2), None)))
+    DOOR_OBJ[name] = d
+    DOOR_SPEC[name] = (sx, z0, z1)
 apply_all(body)
-apply_all(door)
-door.data.transform(Matrix.Translation(-G(*HINGE)))
-door.location = G(*HINGE)
+for name, d in DOOR_OBJ.items():
+    sx, z0, z1 = DOOR_SPEC[name]
+    apply_all(d)
+    hinge = G(sx * 0.89, 0.0, z0)
+    d.data.transform(Matrix.Translation(-hinge))
+    d.location = hinge
+    smooth(d)
 bpy.context.view_layer.update()
 smooth(body)
-smooth(door)
+door = DOOR_OBJ["DriverDoor"]
+
+
+def door_at(sx, z):
+    """Portière (objet) qui porte ce point du flanc, sinon la caisse."""
+    for name, (dsx, z0, z1) in DOOR_SPEC.items():
+        if dsx == sx and z0 < z < z1:
+            return DOOR_OBJ[name]
+    return ROOT
+
+
+def attach(ob, parent):
+    ob.parent = parent
+    ob.matrix_parent_inverse = parent.matrix_world.inverted()
+    return ob
+
+
+def spans_between(sx, z0, z1, gap=0.005):
+    """Découpe [z0, z1] aux bords des portières de ce côté : [(début, fin, parent), ...]."""
+    cuts = sorted({e for dsx, a, b in DOOR_SPEC.values() if dsx == sx for e in (a, b) if z0 < e < z1})
+    pts = [z0] + cuts + [z1]
+    out = []
+    for a, b in zip(pts, pts[1:]):
+        a2 = a + (gap if a in cuts else 0)
+        b2 = b - (gap if b in cuts else 0)
+        out.append((a2, b2, door_at(sx, (a2 + b2) / 2)))
+    return out
+
 
 # ---------------------------------------------------------------- pavillon : coque avec ouvertures de vitres
 
@@ -388,23 +430,65 @@ boolean(gh, prism("CutRW", rounded_rect(1.46, 0.56, 0.08), (0, rw_c[1] + 0.03, r
                   (1, 0, 0), tuple(rw_up), 0.25), robust=True)
 # ouvertures des vitres latérales (z, y) : cadres larges autour (montants, haut de portière)
 front_win = [(-0.45, BELT + 0.02), (0.39, BELT + 0.02), (0.39, 1.43), (-0.3, 1.43), (-0.36, 1.39), (-0.45, 1.2)]
-rear_win = [(0.51, BELT + 0.02), (1.4, BELT + 0.02), (1.4, 1.04), (1.25, 1.38), (1.19, 1.43), (0.51, 1.43)]
-for nm, poly in (("CutFW", front_win), ("CutRWin", rear_win)):
+rear_win = [(0.51, BELT + 0.02), (1.19, BELT + 0.02), (1.19, 1.43), (0.51, 1.43)]                  # portière arrière
+quarter_win = [(1.3, BELT + 0.02), (1.4, BELT + 0.02), (1.4, 1.04), (1.3, 1.27)]                     # custode (fixe)
+for nm, poly in (("CutFW", front_win), ("CutRWin", rear_win), ("CutQWin", quarter_win)):
     boolean(gh, prism(nm, poly, (0, 0, 0), (0, 0, 1), (0, 1, 0), 1.2), robust=True)
 apply_all(gh)
 
-# cadre de la vitre conducteur : la partie du pavillon au-dessus de la portière part avec elle
-door_frame = gh.copy()
-door_frame.data = gh.data.copy()
-door_frame.name = "DriverDoorFrame"
-scene.collection.objects.link(door_frame)
-FRAME_C = (-0.875, 1.1825, (DOOR_Z[0] + DOOR_Z[1]) / 2)
-FRAME_S = (0.19, 0.645, DOOR_Z[1] - DOOR_Z[0])
-boolean(door_frame, cutter(box("CutFrameIn", FRAME_C, FRAME_S, None)), "INTERSECT", robust=True)
-boolean(gh, cutter(box("CutFrameGap", FRAME_C, (FRAME_S[0], FRAME_S[1], FRAME_S[2] + SEAM * 2), None)), robust=True)
-apply_all(door_frame)
-apply_all(gh)
+# cadres des vitres : la partie du pavillon au-dessus de chaque portière part avec elle.
+# Coupes planes (bisect) plutôt que booléens : légères et sûres sur cette coque.
+FRAME_X = 0.78          # au-delà (en |x|), c'est le flanc du pavillon
+FRAME_TOP = 1.505       # sous la gouttière
+EDGES = sorted({e for _, a, b in DOOR_SPEC.values() for e in (a, b)})
 
+
+def frame_owner(c):
+    """c : centre d'une face (Blender). Nom de la portière, "gap" (fente entre deux) ou None."""
+    x, z, y = c.x, -c.y, c.z
+    if abs(x) < FRAME_X or y > FRAME_TOP:
+        return None
+    sx = -1 if x < 0 else 1
+    if any(abs(z - e) < SEAM / 2 for e in EDGES):
+        return "gap"
+    for name, (dsx, z0, z1) in DOOR_SPEC.items():
+        if dsx == sx and z0 < z < z1:
+            return name
+    return None
+
+
+apply_all(gh)
+bm = bmesh.new()
+bm.from_mesh(gh.data)
+for e in EDGES:
+    for zz in (e - SEAM / 2, e + SEAM / 2):
+        g = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=g, plane_co=G(0, 0, zz), plane_no=(0, 1, 0))
+for xx in (-FRAME_X, FRAME_X):
+    g = bm.verts[:] + bm.edges[:] + bm.faces[:]
+    bmesh.ops.bisect_plane(bm, geom=g, plane_co=(xx, 0, 0), plane_no=(1, 0, 0))
+g = bm.verts[:] + bm.edges[:] + bm.faces[:]
+bmesh.ops.bisect_plane(bm, geom=g, plane_co=(0, 0, FRAME_TOP), plane_no=(0, 0, 1))
+bm.to_mesh(gh.data)
+bm.free()
+
+FRAMES = {}
+for name in DOOR_SPEC:
+    fr = gh.copy()
+    fr.data = gh.data.copy()
+    fr.name = name + "Frame"
+    scene.collection.objects.link(fr)
+    bm = bmesh.new()
+    bm.from_mesh(fr.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if frame_owner(f.calc_center_median()) != name], context="FACES")
+    bm.to_mesh(fr.data)
+    bm.free()
+    FRAMES[name] = fr
+bm = bmesh.new()
+bm.from_mesh(gh.data)
+bmesh.ops.delete(bm, geom=[f for f in bm.faces if frame_owner(f.calc_center_median()) is not None], context="FACES")
+bm.to_mesh(gh.data)
+bm.free()
 
 def finish_shell(ob):
     """Retire le plancher de la coque (il masquerait le tableau de bord vu de l'intérieur)
@@ -418,7 +502,8 @@ def finish_shell(ob):
              and abs(f.calc_center_median().x) < 0.84 and -1.45 < f.calc_center_median().y < 0.5]
     bmesh.ops.delete(bm, geom=floor, context="FACES")
     for f in bm.faces:
-        if f.calc_center_median().z < BELT + 0.025:
+        c = f.calc_center_median()
+        if c.z < BELT + 0.025 and -c.y > -0.52:      # flancs seulement : la baie du pare-brise reste peinte
             f.material_index = trim
     bm.to_mesh(ob.data)
     bm.free()
@@ -427,9 +512,9 @@ def finish_shell(ob):
 
 
 finish_shell(gh)
-finish_shell(door_frame)
-door_frame.parent = door
-door_frame.matrix_parent_inverse = door.matrix_world.inverted()
+for name, fr in FRAMES.items():
+    finish_shell(fr)
+    attach(fr, DOOR_OBJ[name])
 
 # ---------------------------------------------------------------- vitres du modèle (le jeu garde pare-brise + portière)
 
@@ -452,24 +537,20 @@ def glass_side(name, poly, x):
 
 
 # vitres dans l'épaisseur de la coque (x = ±0,852) : leurs bords restent cachés par le cadre
-glass_side("GlassRL", rear_win, -0.856)
-glass_side("GlassRR", rear_win, 0.852)
-glass_side("GlassFR", front_win, 0.852)
-glass_fl = glass_side("GlassFL", front_win, -0.856)          # vitre de la portière conducteur
-glass_fl.parent = door
-glass_fl.matrix_parent_inverse = door.matrix_world.inverted()
+for name, (sx, z0, z1) in DOOR_SPEC.items():
+    attach(glass_side("Glass" + name, front_win if z0 < 0 else rear_win, -0.856 if sx < 0 else 0.852), DOOR_OBJ[name])
+glass_side("GlassQL", quarter_win, -0.856)
+glass_side("GlassQR", quarter_win, 0.852)
 
 # ---------------------------------------------------------------- joncs, montants, gouttières
 
 for sx in (-1, 1):
-    spans = ((-0.75, 1.55),) if sx > 0 else ((-0.75, DOOR_Z[0] - 0.005), (DOOR_Z[1] + 0.005, 1.55))
-    for z0, z1 in spans:
-        box("BeltChrome", (sx * 0.893, BELT + 0.004, (z0 + z1) / 2), (0.014, 0.012, z1 - z0), "Chrome", bev=0.004)
+    for z0, z1, par in spans_between(sx, -0.75, 1.55):
+        box("BeltChrome", (sx * 0.893, BELT + 0.004, (z0 + z1) / 2), (0.014, 0.012, z1 - z0), "Chrome", par, bev=0.004)
     box("DripRail", (sx * 0.86, 1.515, 0.44), (0.016, 0.016, 1.62), "Chrome", bev=0.005)
-    box("B_Pillar", (sx * 0.875, 1.19, 0.465), (0.012, 0.46, 0.075), "Trim", bev=0.004)
-    spans = ((-0.98, 0.98),) if sx > 0 else ((-0.98, DOOR_Z[0] - 0.005), (DOOR_Z[1] + 0.005, 0.98))
-    for z0, z1 in spans:
-        box("RubStrip", (sx * 0.912, 0.56, (z0 + z1) / 2), (0.016, 0.04, z1 - z0), "Rubber", bev=0.006)
+    box("B_Pillar", (sx * 0.875, 1.19, 0.465), (0.012, 0.46, 0.075), "Trim", door_at(sx, 0.465), bev=0.004)
+    for z0, z1, par in spans_between(sx, -0.98, 0.98):
+        box("RubStrip", (sx * 0.912, 0.56, (z0 + z1) / 2), (0.016, 0.04, z1 - z0), "Rubber", par, bev=0.006)
     box("Rocker", (sx * 0.895, SILL + 0.03, 0.0), (0.03, 0.06, 1.95), "Trim", bev=0.01)
 
 # ---------------------------------------------------------------- avant : calandre, phares, pare-chocs
@@ -556,17 +637,12 @@ for sx in (-1, 1):
             cz = z + CHECK / 2
             if (col + row) % 2 or any(abs(cz - s) < CHECK / 2 + 0.005 for s in (-0.5, 0.42, 1.25)):
                 continue
-            on_door = sx < 0 and DOOR_Z[0] < cz < DOOR_Z[1]
             box("Check", (sx * 0.91, 0.72 + row * CHECK, cz), (0.004, CHECK, CHECK), "Checker",
-                parent=door if on_door else ROOT)
+                parent=door_at(sx, cz))
         z += CHECK
         col += 1
-    for z in ((0.3, 1.12) if sx > 0 else (1.12,)):
-        box("Handle", (sx * 0.915, 0.88, z), (0.02, 0.03, 0.13), "Chrome", bev=0.009, segs=3)
-
-box("DoorHandle", (-0.915, 0.88, 0.3), (0.02, 0.03, 0.13), "Chrome", parent=door, bev=0.009, segs=3)
-box("DoorBelt", (-0.893, BELT + 0.004, -0.04), (0.014, 0.012, 0.9), "Chrome", parent=door, bev=0.004)
-box("DoorRub", (-0.912, 0.56, -0.04), (0.016, 0.04, 0.9), "Rubber", parent=door, bev=0.006)
+    for z in (0.3, 1.12):
+        box("Handle", (sx * 0.915, 0.88, z), (0.02, 0.03, 0.13), "Chrome", door_at(sx, z), bev=0.009, segs=3)
 
 # ---------------------------------------------------------------- roues
 
@@ -669,3 +745,14 @@ if PREVIEW_DIR:
         scene.render.filepath = os.path.join(PREVIEW_DIR, "taxi_" + nm + ".png")
         bpy.ops.render.render(write_still=True)
         print("RENDERED", scene.render.filepath)
+    if not only or "portieres" in only.split(","):
+        for name, (sx, z0, z1) in DOOR_SPEC.items():          # aperçu : les quatre portières ouvertes
+            DOOR_OBJ[name].rotation_euler = (0, 0, math.radians(-62 if sx < 0 else 62))
+        for nm, pos, at in (("portieres_gauche", (-4.6, 2.0, -2.6), (0, 0.8, 0.3)),
+                            ("portieres_droite", (4.4, 2.2, 3.4), (0, 0.8, 0.2))):
+            cam.data.lens = 35
+            cam.location = G(*pos)
+            cam.rotation_quaternion = (G(*at) - cam.location).to_track_quat("-Z", "Y")
+            scene.render.filepath = os.path.join(PREVIEW_DIR, "taxi_" + nm + ".png")
+            bpy.ops.render.render(write_still=True)
+            print("RENDERED", scene.render.filepath)

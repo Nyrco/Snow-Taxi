@@ -1,5 +1,5 @@
 extends RefCounted
-## Règles de la portière conducteur (logique pure, testée en headless).
+## Règles des portières (logique pure, testée en headless).
 ## Repère voiture : avant = -Z, conducteur à gauche.
 
 const HINGE := Vector3(-0.89, 0.0, -0.5)          # charnière avant de la portière
@@ -15,3 +15,55 @@ static func can_enter(car: Transform3D, player_pos: Vector3, car_speed: float) -
 
 static func can_exit(car_speed: float) -> bool:
 	return absf(car_speed) <= MAX_SPEED
+
+# ---------------------------------------------------------------- les quatre portières
+
+## Charnière (bord avant), côté (-1 gauche / +1 droite) et longueur de chaque portière.
+const DOORS := {
+	"FL": {"hinge": Vector3(-0.89, 0.0, -0.5), "side": -1.0, "length": 0.92},
+	"FR": {"hinge": Vector3(0.89, 0.0, -0.5), "side": 1.0, "length": 0.92},
+	"RL": {"hinge": Vector3(-0.89, 0.0, 0.42), "side": -1.0, "length": 0.83},
+	"RR": {"hinge": Vector3(0.89, 0.0, 0.42), "side": 1.0, "length": 0.83},
+}
+const OPEN_DEG := 70.0
+const DOOR_RADIUS := 0.9          # distance à la poignée pour ouvrir une portière à pied
+const PASSENGER_DOOR := "RR"      # le client s'assoit derrière, à droite
+
+## Rotation (autour de Y) d'une portière ouverte à t (0 fermée, 1 grande ouverte) : vers l'extérieur.
+static func open_angle(door_name: String, t: float) -> float:
+	return DOORS[door_name].side * deg_to_rad(OPEN_DEG) * clampf(t, 0.0, 1.0)
+
+const ENTER_BIAS := 0.3           # m : à distance presque égale, la touche fait monter au volant
+
+## Où l'on se tient pour ouvrir cette portière (dehors, devant sa poignée, près du bord arrière).
+static func door_spot(door_name: String) -> Vector3:
+	var d: Dictionary = DOORS[door_name]
+	return d.hinge + Vector3(d.side * 0.55, 0.0, d.length * 0.85)
+
+## Portière (autre que celle du conducteur) qu'on peut ouvrir ou fermer d'ici, sinon "".
+static func door_near(car: Transform3D, player_pos: Vector3, car_speed: float) -> String:
+	if absf(car_speed) > MAX_SPEED:
+		return ""
+	var best := ""
+	var best_d := DOOR_RADIUS
+	for door_name in ["FR", "RL", "RR"]:
+		var spot := car * door_spot(door_name)
+		var dist := Vector2(player_pos.x - spot.x, player_pos.z - spot.z).length()
+		if dist < best_d:
+			best_d = dist
+			best = door_name
+	return best
+
+## À pied, ce que fait la touche d'action ici : "enter" (monter au volant), le nom d'une autre
+## portière (l'ouvrir / la fermer) ou "" ; on choisit la plus proche des deux.
+static func interaction(car: Transform3D, player_pos: Vector3, car_speed: float) -> String:
+	var other := door_near(car, player_pos, car_speed)
+	if not can_enter(car, player_pos, car_speed):
+		return other
+	if other == "":
+		return "enter"
+	var spot := car * OUTSIDE_SPOT
+	var d_enter := Vector2(player_pos.x - spot.x, player_pos.z - spot.z).length()
+	var o := car * door_spot(other)
+	var d_other := Vector2(player_pos.x - o.x, player_pos.z - o.z).length()
+	return other if d_other < d_enter - ENTER_BIAS else "enter"

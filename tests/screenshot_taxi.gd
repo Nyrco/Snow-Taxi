@@ -11,7 +11,11 @@ const VIEWS := [
 	["t2_taxi_profil", Vector3(5.6, 1.2, 0.2), Vector3(0, 0.75, 0.0)],
 	["t3_taxi_arriere_trois_quarts", Vector3(3.0, 1.7, 4.6), Vector3(0, 0.75, 0.4)],
 	["t4_taxi_roue_et_portiere", Vector3(-2.6, 0.9, -1.4), Vector3(-0.8, 0.6, -0.6)],
+	["t5_portieres_ouvertes_gauche", Vector3(-3.6, 1.8, -1.4), Vector3(0, 0.8, 0.4)],
+	["t6_portieres_ouvertes_droite", Vector3(3.4, 1.8, 2.6), Vector3(0, 0.8, 0.2)],
+	["t7_portiere_client_ouverte", Vector3(3.0, 1.5, 0.2), Vector3(0.6, 0.9, 0.8)],
 ]
+const OPEN_FROM := 4       # à partir de cette vue, les portières sont ouvertes
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -37,6 +41,12 @@ func _process(_delta: float) -> bool:
 	if i >= VIEWS.size():
 		return true
 	var v: Array = VIEWS[i]
+	if i >= OPEN_FROM and (frame - 70) % 8 == 0:
+		var all_open := i < VIEWS.size() - 1           # dernière vue : seulement la portière du client
+		for door_name in ["FR", "RL"]:
+			car.set_door_target(door_name, all_open)
+		car.set_door_target("RR", true)
+		car.cabin.set_door("FL", 1.0 if all_open else 0.0)
 	var C: Transform3D = car.global_transform
 	cam.global_position = C * v[1]
 	cam.look_at(C * v[2], Vector3.UP)

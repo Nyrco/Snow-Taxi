@@ -57,6 +57,7 @@ func _ready() -> void:
 	player.sit_in(car)
 	player.step.connect(func(): audio.footstep())
 	player.door_sound.connect(func(kind): audio.door(kind))
+	car.door_sound.connect(func(kind): audio.door(kind))
 	player.exited_car.connect(func(): hud.set_hint(""))
 
 	_build_beacon()
@@ -142,8 +143,11 @@ func _update_objective() -> void:
 	if player.busy:
 		hud.set_hint("")
 	elif not car.driver_inside:
-		if DoorRules.can_enter(car.global_transform, player.global_position, car.forward_speed):
+		var what := DoorRules.interaction(car.global_transform, player.global_position, car.forward_speed)
+		if what == "enter":
 			hud.set_hint("F / B : monter dans le taxi")
+		elif what != "":
+			hud.set_hint("F / B : %s la portière" % ("fermer" if car.door_targets[what] else "ouvrir"))
 		else:
 			hud.set_hint("")
 	elif not car.engine_on:
@@ -196,6 +200,7 @@ func _on_event(name: String) -> void:
 			audio.radio_burst()
 			car.cb_flash = 3.0
 		"board":
+			_passenger_door(1.4)
 			_clear(waiting_figure)
 			waiting_figure = null
 			seated_figure = Figure.make(rm.current.name, CarScript.PASSENGER_LAYER)
@@ -204,7 +209,10 @@ func _on_event(name: String) -> void:
 			car.mirror_hides_passenger = rm.current.strange.has("no_reflection")
 			car.passenger_aboard = true
 			car.meter.start()
+		"alighting":
+			car.set_door_target(DoorRules.PASSENGER_DOOR, true)
 		"alight":
+			_passenger_door(0.8)
 			if seated_figure:
 				var fig := seated_figure
 				seated_figure = null
@@ -237,7 +245,7 @@ func _on_event(name: String) -> void:
 			hud.set_hint("")
 			hud.show_end(rm.rides_done)
 
-## Monter / descendre du taxi (F ou B), seulement à l'arrêt.
+## Monter / descendre du taxi (F ou B), seulement à l'arrêt ; à pied, ouvrir / fermer les autres portières.
 func _toggle_car() -> void:
 	if player.busy:
 		return
@@ -247,8 +255,17 @@ func _toggle_car() -> void:
 				hud.say("", "Pas la place d'ouvrir la portière.", false)
 			else:
 				player.exit_car(car)
-	elif DoorRules.can_enter(car.global_transform, player.global_position, car.forward_speed):
+		return
+	var what := DoorRules.interaction(car.global_transform, player.global_position, car.forward_speed)
+	if what == "enter":
 		player.enter_car(car)
+	elif what != "":
+		car.toggle_door(what)
+
+## Le client ouvre la portière arrière droite, puis la referme au bout de « hold » secondes.
+func _passenger_door(hold: float) -> void:
+	car.set_door_target(DoorRules.PASSENGER_DOOR, true)
+	get_tree().create_timer(hold).timeout.connect(func(): car.set_door_target(DoorRules.PASSENGER_DOOR, false))
 
 ## Où se trouve le regard du joueur (au volant ou à pied).
 func viewpoint() -> Vector3:

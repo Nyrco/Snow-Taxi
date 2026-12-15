@@ -41,6 +41,8 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Pour remonter, se placer devant la portière conducteur (le message « F / B : monter dans le taxi » apparaît) : la main droite saisit la poignée extérieure, on ouvre, on s'assoit, la main gauche referme par la tirette.
 - Taxi abandonné : frein à main serré, moteur et radio qui continuent (étouffés). Les clients ne montent et ne descendent que si le chauffeur est au volant.
 - Impossible de descendre si un mur, une haie ou une voiture bloque la portière.
+- Les quatre portières s'ouvrent : à pied, devant la poignée d'une autre portière, **F / B** l'ouvre ou la ferme (« F / B : ouvrir la portière »). Elles se referment d'elles-mêmes dès que le taxi roule.
+- Le client monte et descend par la portière arrière droite : on la voit s'ouvrir, on l'entend claquer.
 
 ## Habitacle, radio et chauffage
 - Tableau de bord rétroéclairé (s'éteint moteur coupé) : compteur 0-180 km/h et compte-tours 0-8 chiffrés, zone rouge, jauge d'essence, voyants nommés ; inscriptions lisibles sur l'autoradio et le chauffage (vitesse de ventilation allumée). Compteur, jauge d'essence, voyants (huile, batterie, phares, chauffage), volant 3 branches qui tourne, levier de vitesses, frein à main, sièges, banquette arrière, contre-portes avec manivelles, pare-soleil, plafonnier, désodorisant sapin.
@@ -53,7 +55,7 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 
 ## Le taxi (modèle Blender)
 - Carrosserie de berline années 80 modélisée dans Blender par script : `tools/blender/build_taxi.py` → `models/taxi.glb` (~26 000 triangles). Caisse « loftée » puis lissée, pavillon avec ouvertures de vitres arrondies, roues et enjoliveurs tournés, pare-chocs chromés enveloppants, calandre, doubles phares ronds, feux arrière, damier, lanterne TAXI, plaques « TX 042 ».
-- Nœuds utilisés par le jeu : `DriverDoor` (origine à la charnière, accrochée à la portière animée), `Wheel_FL/FR/RL/RR` (tournent avec la vitesse, les roues avant braquent).
+- Nœuds utilisés par le jeu : `DriverDoor`, `DoorFR`, `DoorRL`, `DoorRR` (origine à la charnière ; chacune emporte sa tôle, le cadre de sa vitre, sa vitre, sa poignée et son damier), `Wheel_FL/FR/RL/RR` (tournent avec la vitesse, les roues avant braquent).
 - Le pare-brise et la vitre de la portière restent ceux du jeu (neige, buée, essuie-glaces). L'habitacle reste construit dans `car_cabin.gd`.
 - Régénérer (Blender 4, `python3-numpy` pour l'export glTF) :
 ```

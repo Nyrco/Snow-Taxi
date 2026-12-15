@@ -8,8 +8,13 @@ const CarCabin = preload("res://scripts/car_cabin.gd")
 const CarRadio = preload("res://scripts/car_radio.gd")
 const Climate = preload("res://scripts/climate.gd")
 const Taximeter = preload("res://scripts/taximeter.gd")
+const DoorRules = preload("res://scripts/door_rules.gd")
 
 signal bumped(strength: float)
+signal door_sound(kind: String)  # portières passagers : "open" (déclic) ou "slam" (claquement)
+
+const DOOR_OPEN_SPEED := 2.2     # 1/s : une portière s'ouvre en ~0,45 s
+const DOOR_CLOSE_SPEED := 3.0
 
 const ACCEL := 7.0
 const MAX_SPEED := 22.0          # ~80 km/h
@@ -39,6 +44,8 @@ var climate = Climate.new()
 var meter = Taximeter.new()
 var cabin = CarCabin.new()
 var passenger_aboard := false
+var door_targets := {"FR": false, "RL": false, "RR": false}   # portières passagers : ouvertes ou non
+var _door_t := {"FR": 0.0, "RL": 0.0, "RR": 0.0}
 var cb_flash := 0.0               # secondes de clignotement de la CB (appel du central)
 var radio_glitch := 0.0           # secondes de brouillage de l'autoradio
 var throttle_input := 0.0
@@ -194,6 +201,7 @@ func _process(delta: float) -> void:
 	cover.update(delta, engine_on, forward_speed, wipers_on, wind_local, climate.effective_level(engine_on))
 	_apply_snow_cover()
 	cabin.update_wheels(delta, forward_speed, _steer)
+	_update_doors(delta)
 	var gps_angle := 0.0
 	if has_target:
 		var to := target_pos - global_position
@@ -208,6 +216,32 @@ func _process(delta: float) -> void:
 	})
 	if mirror_camera:
 		mirror_camera.global_transform = _mirror_anchor.global_transform
+
+## Ouvre (true) ou ferme une portière passager : "FR", "RL" ou "RR".
+func set_door_target(door_name: String, open: bool) -> void:
+	if open and not door_targets[door_name] and _door_t[door_name] <= 0.0:
+		door_sound.emit("open")
+	door_targets[door_name] = open
+
+func toggle_door(door_name: String) -> void:
+	set_door_target(door_name, not door_targets[door_name])
+
+func door_amount(door_name: String) -> float:
+	return _door_t[door_name]
+
+func _update_doors(delta: float) -> void:
+	for door_name in _door_t:
+		if absf(forward_speed) > DoorRules.MAX_SPEED:
+			door_targets[door_name] = false        # en roulant, les portières se referment
+		var t: float = _door_t[door_name]
+		var goal := 1.0 if door_targets[door_name] else 0.0
+		if is_equal_approx(t, goal):
+			continue
+		var nt := move_toward(t, goal, delta * (DOOR_OPEN_SPEED if goal > t else DOOR_CLOSE_SPEED))
+		if nt <= 0.0 and t > 0.0:
+			door_sound.emit("slam")
+		_door_t[door_name] = nt
+		cabin.set_door(door_name, nt)
 
 func _m(key: String, color: Color, emission := 0.0, unshaded := false) -> StandardMaterial3D:
 	return cabin.mat(key, color, emission, unshaded)
@@ -283,13 +317,13 @@ func _build_snow_cover() -> void:
 	_snow_overlay("hood", Vector3(0, 0.852, -1.55), Vector3(-94.7, 0, 0), Vector2(1.5, 1.25), 0.04)
 	# vitres latérales avant et arrière
 	# vitres latérales : dans l'épaisseur du cadre (x = ±0,859), les bords restent cachés
-	for side in [["left", -0.859], ["right", 0.859]]:
-		var front := _snow_overlay(side[0], Vector3(side[1], 1.2, -0.03), Vector3(0, 90, 0), Vector2(0.86, 0.5), 0.05)
-		if side[0] == "left":          # vitre de la portière conducteur : elle s'ouvre avec la portière
-			remove_child(front)
-			cabin.door.add_child(front)
-			front.position -= cabin.door.position
-		_snow_overlay(side[0], Vector3(side[1], 1.2, 0.955), Vector3(0, 90, 0), Vector2(0.9, 0.5), 0.05)
+	# chaque vitre est sur sa portière : la neige s'ouvre avec elle
+	for door_name in cabin.doors:
+		var d: Dictionary = DoorRules.DOORS[door_name]
+		var front: bool = d.hinge.z < 0.0
+		var ov := _snow_overlay("left" if d.side < 0.0 else "right", Vector3(d.side * 0.859, 1.2, -0.03 if front else 0.85),
+			Vector3(0, 90, 0), Vector2(0.86 if front else 0.72, 0.5), 0.05)
+		ov.reparent(cabin.doors[door_name], true)
 	# lunette arrière (visible dans le rétroviseur)
 	_snow_overlay("rear", Vector3(0, 1.18, 1.45), Vector3(-25, 0, 0), Vector2(1.5, 0.62), 0.05)
 

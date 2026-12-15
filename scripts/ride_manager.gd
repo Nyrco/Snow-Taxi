@@ -112,6 +112,8 @@ func _enter(s: State) -> void:
 				_awaiting_choice = false
 				hide_choices.emit()
 			_timer = ALIGHT_TIME
+			if not current.strange.has("vanish"):
+				event.emit("alighting")            # le client ouvre sa portière
 			say.emit(current.name, current.end_line, false)
 		State.RETURN_DEPOT:
 			_set_target(_depot)
