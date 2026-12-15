@@ -33,7 +33,7 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Réglages : `scripts/snow_cover.gd` (vitesses d'accumulation), `scripts/weather.gd` (vent).
 
 ## Habitacle, radio et chauffage
-- Tableau de bord complet : compteur et compte-tours à aiguilles, jauge d'essence, voyants (huile, batterie, phares, chauffage), volant 3 branches qui tourne, levier de vitesses, frein à main, sièges, banquette arrière, contre-portes avec manivelles, pare-soleil, plafonnier, désodorisant sapin.
+- Tableau de bord rétroéclairé (s'éteint moteur coupé) : compteur 0-180 km/h et compte-tours 0-8 chiffrés, zone rouge, jauge d'essence, voyants nommés ; inscriptions lisibles sur l'autoradio et le chauffage (vitesse de ventilation allumée). Compteur, jauge d'essence, voyants (huile, batterie, phares, chauffage), volant 3 branches qui tourne, levier de vitesses, frein à main, sièges, banquette arrière, contre-portes avec manivelles, pare-soleil, plafonnier, désodorisant sapin.
 - Autoradio (moteur allumé seulement) : **94.7 Radio Nocturne** (musique calme) et **107.3 Fréquence perdue** (parasites, balayages, bips). L'écran se brouille quand il se passe quelque chose d'étrange.
 - Radio CB du central (« CANAL 14 ») séparée de l'autoradio : son voyant clignote à chaque appel.
 - Buée : les vitres s'embuent peu à peu (deux fois plus vite avec un passager). Le chauffage (3 vitesses, voyants et bruit de soufflerie) l'enlève et dégivre aussi le pare-brise.

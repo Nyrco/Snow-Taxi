@@ -16,7 +16,7 @@ var radio_screen: MeshInstance3D
 var radio_knobs: Array[Node3D] = []
 var fan_knob: Node3D
 var temp_knob: Node3D
-var fan_leds: Array[MeshInstance3D] = []
+var fan_digits: Array[Label3D] = []   # 0 1 2 3 autour du bouton de ventilation
 var vent_flaps: Array[Node3D] = []
 var meter_label: Label3D
 var meter_flag: Label3D
@@ -24,9 +24,13 @@ var cb_led: MeshInstance3D
 var warn_lights := {}            # nom -> MeshInstance3D
 var freshener: Node3D
 var dash_light: OmniLight3D
+var panel_lights: Array[OmniLight3D] = []   # rétroéclairage, allumé moteur en marche
 var mist_mats: Array[ShaderMaterial] = []
 
 var _mats := {}
+var _backlit_labels: Array[Label3D] = []
+var _backlight_on := true
+const BACKLIT_MATS := ["dial_bezel", "tick_major", "tick_minor", "tick_red", "knob_mark", "cold", "hot"]
 var _fresh_angle := 0.0
 var _fresh_vel := 0.0
 var _wiper_angle := 0.0
@@ -99,7 +103,13 @@ func label(parent: Node3D, pos: Vector3, text: String, size: int, color: Color, 
 	l.position = pos
 	l.shaded = false
 	l.double_sided = false
+	l.set_meta("lit", color)
 	parent.add_child(l)
+	return l
+
+## Inscriptions rétroéclairées : elles s'éteignent avec le moteur.
+func lit(l: Label3D) -> Label3D:
+	_backlit_labels.append(l)
 	return l
 
 # ---------------------------------------------------------------- construction
@@ -161,26 +171,37 @@ func _build_body(car: Node3D) -> void:
 	part(car, Vector3(0, 1.17, -0.6), Vector3(1.66, 0.8, 0.01), glass, Vector3(30, 0, 0))
 
 func _build_dashboard(car: Node3D) -> void:
-	var dash := mat("dash", Color(0.085, 0.08, 0.078))
-	var dash_top := mat("dash_top", Color(0.13, 0.12, 0.115))
+	var dash := mat("dash", Color(0.11, 0.105, 0.1))
+	var dash_top := mat("dash_top", Color(0.15, 0.14, 0.13))
 	part(car, Vector3(0, 0.8, -0.74), Vector3(1.7, 0.26, 0.42), dash)
 	part(car, Vector3(0, 0.94, -0.77), Vector3(1.72, 0.035, 0.44), dash_top)            # planche (dessus)
-	part(car, Vector3(0, 0.6, -0.6), Vector3(1.7, 0.18, 0.2), dash)                     # bas de planche
+	for sx in [-1.0, 1.0]:                                                              # bas de planche, ouvert au centre
+		part(car, Vector3(sx * 0.515, 0.6, -0.6), Vector3(0.67, 0.18, 0.2), dash)
+	part(car, Vector3(0, 0.53, -0.45), Vector3(0.3, 0.16, 0.18), dash)                  # pied de console
 	part(car, Vector3(0, 0.35, 0.3), Vector3(1.7, 0.1, 3.0), mat("carpet", Color(0.06, 0.06, 0.065)))
 	# boîte à gants
-	part(car, Vector3(0.46, 0.79, -0.528), Vector3(0.42, 0.13, 0.01), mat("dash_line", Color(0.11, 0.105, 0.1)))
+	part(car, Vector3(0.46, 0.79, -0.528), Vector3(0.42, 0.13, 0.01), mat("dash_line", Color(0.14, 0.13, 0.125)))
 	part(car, Vector3(0.46, 0.83, -0.52), Vector3(0.08, 0.015, 0.012), mat("chrome", Color(0.7, 0.72, 0.75), 0.0, false, 1.0, 0.25))
 	# aérateurs latéraux
 	for x in [-0.74, 0.74]:
 		_vent(car, Vector3(x, 0.86, -0.528))
-	dash_light = OmniLight3D.new()
-	dash_light.position = Vector3(-0.2, 1.02, -0.45)
-	dash_light.light_color = Color(1.0, 0.7, 0.4)
-	dash_light.light_energy = 0.14
-	dash_light.omni_range = 1.4
-	dash_light.light_specular = 0.0   # pas de reflet rond sur le pare-brise
-	dash_light.light_volumetric_fog_energy = 0.0   # sinon halo flou dans le brouillard volumétrique
-	car.add_child(dash_light)
+	# éclairage d'ambiance de la planche + rétroéclairages (compteurs, console)
+	dash_light = _panel_light(car, Vector3(-0.2, 1.02, -0.45), Color(1.0, 0.7, 0.4), 0.3, 1.4)
+	_panel_light(car, Vector3(-0.38, 1.0, -0.43), Color(1.0, 0.65, 0.35), 0.22, 0.42)   # bloc compteurs
+	_panel_light(car, Vector3(0.0, 0.9, -0.36), Color(1.0, 0.7, 0.45), 0.3, 0.55)       # autoradio / chauffage
+
+func _panel_light(car: Node3D, pos: Vector3, color: Color, energy: float, rng: float) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = rng
+	l.light_specular = 0.0                 # pas de reflet rond sur le pare-brise
+	l.light_volumetric_fog_energy = 0.0    # sinon halo flou dans le brouillard volumétrique
+	l.shadow_enabled = false
+	car.add_child(l)
+	panel_lights.append(l)
+	return l
 
 func _vent(parent: Node3D, pos: Vector3) -> void:
 	var v := node(parent, pos)
@@ -191,45 +212,84 @@ func _vent(parent: Node3D, pos: Vector3) -> void:
 		vent_flaps.append(flap)
 
 func _build_cluster(car: Node3D) -> void:
-	var dash_top := mat("dash_top", Color(0.13, 0.12, 0.115))
-	part(car, Vector3(-0.38, 1.0, -0.6), Vector3(0.52, 0.05, 0.22), dash_top)            # visière du bloc compteurs
-	var cl := node(car, Vector3(-0.38, 0.935, -0.515), Vector3(-12, 0, 0))
-	part(cl, Vector3.ZERO, Vector3(0.5, 0.15, 0.02), mat("cluster", Color(0.015, 0.015, 0.02)))
-	var face := mat("dial_face", Color(0.09, 0.06, 0.04), 0.6)
-	var tick := mat("tick", Color(1.0, 0.6, 0.25), 2.0, true)
-	var needle_mat := mat("needle", Color(1.0, 0.2, 0.1), 3.0, true)
-	var dials := [[-0.115, "km/h"], [0.115, "x1000"]]
+	# bloc compteurs façon années 80 : fond noir, graduations et chiffres rétroéclairés.
+	# Placé dans l'ouverture haute du volant pour rester lisible depuis le siège.
+	var dash_top := mat("dash_top", Color(0.15, 0.14, 0.13))
+	var hood := node(car, Vector3(-0.38, 1.1, -0.6))
+	part(hood, Vector3.ZERO, Vector3(0.54, 0.025, 0.2), dash_top)                       # visière
+	for sx in [-1.0, 1.0]:
+		part(hood, Vector3(sx * 0.265, -0.075, 0.0), Vector3(0.02, 0.15, 0.2), dash_top)  # joues
+	var cl := node(car, Vector3(-0.38, 0.995, -0.52), Vector3(-20, 0, 0))
+	part(cl, Vector3(0, 0, -0.005), Vector3(0.52, 0.18, 0.02), mat("cluster", Color(0.01, 0.01, 0.012)))
+	var face := mat("dial_face", Color(0.012, 0.012, 0.015), 0.0, true)
+	var bezel := mat("dial_bezel", Color(1.0, 0.5, 0.18), 1.2, true)
+	var major := mat("tick_major", Color(1.0, 0.88, 0.7), 2.5, true)
+	var minor := mat("tick_minor", Color(1.0, 0.7, 0.4), 1.5, true)
+	var red := mat("tick_red", Color(1.0, 0.12, 0.06), 2.5, true)
+	var needle_mat := mat("needle", Color(1.0, 0.28, 0.06), 4.0, true)
+	var num_col := Color(1.0, 0.9, 0.72)
+	var r := 0.072
+	# compteur : 0-180 km/h (chiffres tous les 20) ; compte-tours : 0-8 (zone rouge dès 6)
+	var dials := [[-0.12, 9, 20, "km/h"], [0.12, 8, 1, "tr/min x1000"]]
 	for d in dials:
 		var cx: float = d[0]
-		disc(cl, Vector3(cx, 0.0, 0.012), 0.066, 0.004, face, 24)
-		for i in 10:
-			var a := deg_to_rad(135.0 - i * 30.0)
-			var p := Vector3(cx - sin(a) * 0.055, cos(a) * 0.055, 0.016)
-			part(cl, p, Vector3(0.003, 0.009, 0.002), tick, Vector3(0, 0, rad_to_deg(a)))
-		label(cl, Vector3(cx, -0.03, 0.016), d[1], 18, Color(1.0, 0.65, 0.3, 0.8), 0.0005)
-		var pivot := node(cl, Vector3(cx, 0.0, 0.018))
-		part(pivot, Vector3(0, 0.025, 0), Vector3(0.0035, 0.05, 0.002), needle_mat)
-		disc(pivot, Vector3(0, 0, 0.001), 0.008, 0.003, mat("hub", Color(0.1, 0.1, 0.1)))
+		var steps: int = d[1]
+		disc(cl, Vector3(cx, 0.0, 0.006), r + 0.004, 0.004, bezel, 32)
+		disc(cl, Vector3(cx, 0.0, 0.008), r, 0.004, face, 32)
+		var sub := steps * 2
+		for i in sub + 1:
+			var a := deg_to_rad(135.0 - i * 270.0 / sub)
+			var big := i % 2 == 0
+			var ln := 0.013 if big else 0.007
+			var rr := r - 0.004 - ln * 0.5
+			var m := major if big else minor
+			if steps == 8 and i >= 12:
+				m = red
+			part(cl, Vector3(cx - sin(a) * rr, cos(a) * rr, 0.0112), Vector3(0.0032 if big else 0.002, ln, 0.0015), m, Vector3(0, 0, rad_to_deg(a)))
+			if big:
+				var rn := r - 0.032
+				var n := lit(label(cl, Vector3(cx - sin(a) * rn, cos(a) * rn, 0.0112), str((i >> 1) * int(d[2])), 52, num_col, 0.00016))
+				n.font = _bold_font()
+				if steps == 8 and i >= 12:
+					n.modulate = Color(1.0, 0.3, 0.2)
+					n.set_meta("lit", n.modulate)
+		lit(label(cl, Vector3(cx, -0.03, 0.0112), d[3], 34, Color(1.0, 0.7, 0.4, 0.85), 0.00016))
+		var pivot := node(cl, Vector3(cx, 0.0, 0.0125))
+		part(pivot, Vector3(0, 0.024, 0), Vector3(0.0045, 0.066, 0.0015), needle_mat)
+		disc(pivot, Vector3(0, 0, 0.001), 0.009, 0.003, mat("hub", Color(0.18, 0.18, 0.19), 0.0, false, 0.8, 0.3))
 		if cx < 0:
 			speed_needle = pivot
 		else:
 			rpm_needle = pivot
-	# jauge d'essence au centre
-	disc(cl, Vector3(0, -0.02, 0.012), 0.028, 0.004, face, 16)
-	fuel_needle = node(cl, Vector3(0, -0.035, 0.018))
-	part(fuel_needle, Vector3(0, 0.014, 0), Vector3(0.0025, 0.028, 0.002), needle_mat)
-	label(cl, Vector3(0, 0.0, 0.016), "E  F", 16, Color(1.0, 0.65, 0.3, 0.8), 0.0005)
-	# voyants
-	var specs := [["oil", Color(1, 0.15, 0.1), -0.045], ["battery", Color(1, 0.15, 0.1), -0.015],
-		["lights", Color(0.2, 1, 0.3), 0.015], ["heater", Color(1, 0.55, 0.1), 0.045]]
+	# jauge d'essence : petit cadran en haut, entre les deux compteurs
+	disc(cl, Vector3(0, 0.035, 0.006), 0.032, 0.004, bezel, 20)
+	disc(cl, Vector3(0, 0.035, 0.008), 0.029, 0.004, face, 20)
+	lit(label(cl, Vector3(-0.017, 0.042, 0.0112), "E", 40, Color(1.0, 0.3, 0.2), 0.00016))
+	lit(label(cl, Vector3(0.017, 0.042, 0.0112), "F", 40, num_col, 0.00016))
+	lit(label(cl, Vector3(0, 0.02, 0.0112), "ESSENCE", 26, Color(1.0, 0.7, 0.4, 0.85), 0.00016))
+	fuel_needle = node(cl, Vector3(0, 0.022, 0.0125))
+	part(fuel_needle, Vector3(0, 0.012, 0), Vector3(0.003, 0.026, 0.0015), needle_mat)
+	# voyants, en ligne sous la jauge, chacun avec son nom
+	var specs := [["oil", Color(1, 0.15, 0.1), -0.03, "HUILE"], ["battery", Color(1, 0.15, 0.1), -0.01, "BATT"],
+		["lights", Color(0.2, 1, 0.3), 0.01, "FEUX"], ["heater", Color(1, 0.55, 0.1), 0.03, "CHAUF"]]
 	for sp in specs:
-		var led := part(cl, Vector3(sp[2], 0.058, 0.013), Vector3(0.012, 0.008, 0.002), mat("warn_" + sp[0], sp[1], 3.0, true))
+		part(cl, Vector3(sp[2], -0.02, 0.0105), Vector3(0.016, 0.011, 0.001), mat("warn_off", Color(0.05, 0.05, 0.05)))
+		var led := part(cl, Vector3(sp[2], -0.02, 0.0115), Vector3(0.015, 0.01, 0.001), mat("warn_" + sp[0], sp[1], 3.0, true))
 		warn_lights[sp[0]] = led
+		lit(label(cl, Vector3(sp[2], -0.032, 0.0112), sp[3], 30, Color(0.9, 0.85, 0.8, 0.85), 0.00016))
+
+var _font: Font
+func _bold_font() -> Font:
+	if _font == null:
+		var f := SystemFont.new()
+		f.font_weight = 700
+		_font = f
+	return _font
 
 func _build_steering(car: Node3D) -> void:
 	var grip := mat("wheel", Color(0.05, 0.045, 0.045), 0.0, false, 0.0, 0.7)
-	part(car, Vector3(-0.38, 0.84, -0.5), Vector3(0.07, 0.07, 0.2), grip, Vector3(62 - 90, 0, 0))   # colonne
-	var col := node(car, Vector3(-0.38, 0.9, -0.4), Vector3(62, 0, 0))
+	part(car, Vector3(-0.38, 0.775, -0.5), Vector3(0.07, 0.07, 0.2), grip, Vector3(62 - 90, 0, 0))   # colonne
+	var col := node(car, Vector3(-0.38, 0.835, -0.4), Vector3(62, 0, 0))
 	for sx in [-1.0, 1.0]:
 		part(col, Vector3(sx * 0.1, -0.03, -0.05), Vector3(0.1, 0.012, 0.018), grip)     # commodos
 	wheel = node(col, Vector3.ZERO)
@@ -258,40 +318,56 @@ func _build_steering(car: Node3D) -> void:
 	part(wheel, Vector3(0, 0.032, 0), Vector3(0.035, 0.004, 0.02), mat("chrome", Color(0.7, 0.72, 0.75), 0.0, false, 1.0, 0.25))
 
 func _build_center_stack(car: Node3D) -> void:
-	var st := node(car, Vector3(0.0, 0.79, -0.528), Vector3(-6, 0, 0))
-	var body := mat("stack", Color(0.05, 0.05, 0.055))
-	part(st, Vector3(0, -0.02, -0.005), Vector3(0.34, 0.3, 0.02), body)
-	_vent(st, Vector3(-0.085, 0.1, 0.006))
-	_vent(st, Vector3(0.085, 0.1, 0.006))
-	# autoradio
-	part(st, Vector3(0, 0.02, 0.008), Vector3(0.3, 0.075, 0.016), mat("radio_body", Color(0.025, 0.025, 0.03), 0.0, false, 0.4, 0.4))
-	radio_screen = part(st, Vector3(0, 0.03, 0.017), Vector3(0.16, 0.036, 0.003), mat("radio_off", Color(0.02, 0.04, 0.04)))
-	radio_label = label(st, Vector3(0, 0.03, 0.0195), "", 22, Color(0.45, 1.0, 0.95), 0.00042)
+	var st := node(car, Vector3(0.0, 0.8, -0.53), Vector3(-6, 0, 0))
+	var body := mat("stack", Color(0.06, 0.06, 0.065))
+	var legend := Color(1.0, 0.75, 0.45, 0.95)     # inscriptions rétroéclairées orange
+	part(st, Vector3(0, -0.06, -0.005), Vector3(0.34, 0.4, 0.02), body)
+	_vent(st, Vector3(-0.085, 0.09, 0.006))
+	_vent(st, Vector3(0.085, 0.09, 0.006))
+	# autoradio : grand écran, touches de présélection numérotées
+	part(st, Vector3(0, 0.012, 0.008), Vector3(0.3, 0.08, 0.016), mat("radio_body", Color(0.025, 0.025, 0.03), 0.0, false, 0.4, 0.4))
+	radio_screen = part(st, Vector3(0, 0.024, 0.017), Vector3(0.19, 0.044, 0.003), mat("radio_off", Color(0.02, 0.04, 0.04)))
+	radio_label = label(st, Vector3(0, 0.024, 0.0192), "", 46, Color(0.55, 1.0, 0.95), 0.00024)
+	radio_label.font = _bold_font()
+	radio_label.line_spacing = -6
 	for x in [-0.12, 0.12]:
-		var k := node(st, Vector3(x, 0.022, 0.018))
-		disc(k, Vector3.ZERO, 0.014, 0.012, mat("knob", Color(0.12, 0.12, 0.13), 0.0, false, 0.6, 0.35), 12)
-		part(k, Vector3(0, 0.009, 0.007), Vector3(0.002, 0.008, 0.002), mat("knob_mark", Color(0.9, 0.9, 0.9), 1.0, true))
+		var k := node(st, Vector3(x, 0.016, 0.018))
+		disc(k, Vector3.ZERO, 0.014, 0.012, mat("knob", Color(0.16, 0.16, 0.17), 0.0, false, 0.6, 0.35), 12)
+		part(k, Vector3(0, 0.009, 0.007), Vector3(0.002, 0.008, 0.002), mat("knob_mark", Color(1.0, 0.8, 0.55), 2.5, true))
 		radio_knobs.append(k)
+	lit(label(st, Vector3(-0.12, -0.007, 0.0172), "VOL", 30, legend, 0.00016))
+	lit(label(st, Vector3(0.12, -0.007, 0.0172), "STATION", 30, legend, 0.00016))
 	for i in 5:
-		part(st, Vector3(-0.05 + i * 0.025, 0.003, 0.017), Vector3(0.018, 0.008, 0.004), mat("button", Color(0.15, 0.15, 0.16)))
-	# chauffage / ventilation : température, ventilateur, répartition
-	part(st, Vector3(0, -0.08, 0.008), Vector3(0.3, 0.08, 0.016), mat("radio_body", Color(0.025, 0.025, 0.03)))
-	part(st, Vector3(-0.09 - 0.022, -0.08, 0.0165), Vector3(0.008, 0.008, 0.002), mat("cold", Color(0.2, 0.5, 1.0), 2.0, true))
-	part(st, Vector3(-0.09 + 0.022, -0.08, 0.0165), Vector3(0.008, 0.008, 0.002), mat("hot", Color(1.0, 0.25, 0.1), 2.0, true))
-	var knob_mat := mat("knob", Color(0.12, 0.12, 0.13))
-	var mark := mat("knob_mark", Color(0.9, 0.9, 0.9), 1.0, true)
+		var bx := -0.06 + i * 0.03
+		part(st, Vector3(bx, -0.014, 0.017), Vector3(0.024, 0.012, 0.004), mat("button", Color(0.15, 0.15, 0.16)))
+		lit(label(st, Vector3(bx, -0.014, 0.0192), str(i + 1), 36, legend, 0.00016))
+	# chauffage / ventilation : température, ventilateur (0-3), dégivrage
+	part(st, Vector3(0, -0.09, 0.008), Vector3(0.3, 0.1, 0.016), mat("radio_body", Color(0.025, 0.025, 0.03)))
+	var knob_mat := mat("knob", Color(0.16, 0.16, 0.17))
+	var mark := mat("knob_mark", Color(1.0, 0.8, 0.55), 2.5, true)
+	var ky := -0.1
 	for x in [-0.09, 0.0, 0.09]:
-		var k := node(st, Vector3(x, -0.085, 0.018))
-		disc(k, Vector3.ZERO, 0.019, 0.014, knob_mat, 14)
-		part(k, Vector3(0, 0.012, 0.008), Vector3(0.003, 0.012, 0.002), mark)
+		var k := node(st, Vector3(x, ky, 0.018))
+		disc(k, Vector3.ZERO, 0.017, 0.014, knob_mat, 14)
+		part(k, Vector3(0, 0.011, 0.008), Vector3(0.003, 0.011, 0.002), mark)
 		if x < -0.01:
 			temp_knob = k
 		elif x < 0.01:
 			fan_knob = k
-	for i in 3:
-		var led := part(st, Vector3(-0.014 + i * 0.014, -0.052, 0.017), Vector3(0.008, 0.005, 0.002), mat("led_off", Color(0.15, 0.08, 0.03)))
-		fan_leds.append(led)
-	label(st, Vector3(0.09, -0.115, 0.017), "DÉGIVR.", 14, Color(0.8, 0.8, 0.8, 0.6), 0.0004)
+	lit(label(st, Vector3(-0.09, -0.052, 0.0172), "TEMP", 34, legend, 0.00016))
+	lit(label(st, Vector3(0.0, -0.052, 0.0172), "VENTIL.", 34, legend, 0.00016))
+	lit(label(st, Vector3(0.09, -0.052, 0.0172), "DÉGIVR.", 34, legend, 0.00016))
+	# froid / chaud de part et d'autre du bouton de température
+	part(st, Vector3(-0.09 - 0.027, ky, 0.0165), Vector3(0.008, 0.008, 0.002), mat("cold", Color(0.25, 0.55, 1.0), 2.5, true))
+	part(st, Vector3(-0.09 + 0.027, ky, 0.0165), Vector3(0.008, 0.008, 0.002), mat("hot", Color(1.0, 0.25, 0.1), 2.5, true))
+	# chiffres 0-3 autour du ventilateur : la vitesse choisie s'allume
+	for i in 4:
+		var a := i * 0.9
+		var d := label(st, Vector3(sin(a) * 0.029, ky + cos(a) * 0.029, 0.0172), str(i), 44, legend, 0.00016)
+		d.font = _bold_font()
+		fan_digits.append(d)
+	# pictogramme pare-brise du dégivrage
+	part(st, Vector3(0.09 + 0.028, ky + 0.004, 0.0165), Vector3(0.012, 0.002, 0.002), mark, Vector3(0, 0, 15))
 
 func _build_devices(car: Node3D) -> void:
 	# taximètre sur la planche
@@ -299,10 +375,12 @@ func _build_devices(car: Node3D) -> void:
 	part(tm, Vector3.ZERO, Vector3(0.17, 0.06, 0.07), mat("meter_body", Color(0.03, 0.03, 0.03), 0.0, false, 0.3, 0.5))
 	part(tm, Vector3(0, 0.004, 0.036), Vector3(0.12, 0.03, 0.002), mat("meter_glass", Color(0.06, 0.0, 0.0)))
 	meter_label = label(tm, Vector3(0, 0.004, 0.038), "", 30, Color(1.0, 0.15, 0.1), 0.0006)
-	meter_flag = label(tm, Vector3(0, 0.024, 0.038), "LIBRE", 16, Color(0.3, 1.0, 0.4), 0.00045)
+	meter_label.font = _bold_font()
+	meter_flag = label(tm, Vector3(0, 0.026, 0.038), "LIBRE", 40, Color(0.3, 1.0, 0.4), 0.00022)
+	meter_flag.font = _bold_font()
 	# boussole GPS
 	var gps_base := node(car, Vector3(0.42, 0.975, -0.64))
-	part(gps_base, Vector3(0, -0.005, 0), Vector3(0.12, 0.02, 0.12), mat("dash_top", Color(0.13, 0.12, 0.115)))
+	part(gps_base, Vector3(0, -0.005, 0), Vector3(0.12, 0.02, 0.12), mat("dash_top", Color(0.15, 0.14, 0.13)))
 	gps = node(gps_base, Vector3(0, 0.02, 0))
 	var prism := PrismMesh.new()
 	prism.size = Vector3(0.05, 0.08, 0.012)
@@ -329,7 +407,7 @@ func _build_devices(car: Node3D) -> void:
 	freshener.add_child(tree)
 
 func _build_console_and_seats(car: Node3D) -> void:
-	var dash := mat("dash", Color(0.085, 0.08, 0.078))
+	var dash := mat("dash", Color(0.11, 0.105, 0.1))
 	var seat := mat("seat", Color(0.2, 0.13, 0.1), 0.0, false, 0.0, 0.8)
 	var seat_dark := mat("seat_dark", Color(0.12, 0.08, 0.06))
 	# console centrale, levier de vitesses, frein à main
@@ -422,6 +500,18 @@ func _mist_quad(car: Node3D, pos: Vector3, rot: Vector3, size: Vector2, noise_te
 # ---------------------------------------------------------------- animation
 
 ## state : dictionnaire fourni par la voiture à chaque image.
+func _set_backlight(on: bool) -> void:
+	if on == _backlight_on:
+		return
+	_backlight_on = on
+	for k in BACKLIT_MATS:
+		if _mats.has(k):
+			_mats[k].emission_enabled = on
+			_mats[k].shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if on else BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	for l in _backlit_labels:
+		var c: Color = l.get_meta("lit")
+		l.modulate = c if on else Color(c.r * 0.25, c.g * 0.25, c.b * 0.25, c.a)
+
 func update(delta: float, s: Dictionary) -> void:
 	_time += delta
 	var engine_on: bool = s.engine_on
@@ -451,7 +541,9 @@ func update(delta: float, s: Dictionary) -> void:
 	warn_lights.battery.visible = not engine_on
 	warn_lights.lights.visible = engine_on
 	warn_lights.heater.visible = engine_on and s.heater > 0
-	dash_light.visible = engine_on
+	for l in panel_lights:
+		l.visible = engine_on
+	_set_backlight(engine_on)
 	# autoradio
 	var radio_on: bool = engine_on and s.radio_text != ""
 	radio_label.text = s.radio_text if radio_on else ""
@@ -463,8 +555,13 @@ func update(delta: float, s: Dictionary) -> void:
 	var heat: int = s.heater
 	fan_knob.rotation.z = lerp_angle(fan_knob.rotation.z, -heat * 0.9, delta * 10.0)
 	temp_knob.rotation.z = lerp_angle(temp_knob.rotation.z, -0.9 if heat > 0 else 0.6, delta * 10.0)
-	for i in fan_leds.size():
-		fan_leds[i].material_override = mat("led_on", Color(1.0, 0.5, 0.1), 4.0, true) if heat > i else mat("led_off", Color(0.15, 0.08, 0.03))
+	for i in fan_digits.size():
+		if not engine_on:
+			fan_digits[i].modulate = Color(0.25, 0.2, 0.15, 0.6)
+		elif i == heat:
+			fan_digits[i].modulate = Color(1.0, 0.95, 0.8)
+		else:
+			fan_digits[i].modulate = Color(0.6, 0.38, 0.2, 0.7)
 	for f in vent_flaps:
 		f.rotation.x = sin(_time * 40.0 + f.position.y * 300.0) * 0.06 * heat if heat > 0 else 0.0
 	for m in mist_mats:
