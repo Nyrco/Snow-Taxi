@@ -100,16 +100,20 @@ func _ready() -> void:
 		var merged := MeshBatcher.batch(self, [car, player, beacon] + items)
 		print("ville : %d objets fusionnés" % merged)
 		_limit_draw_distance.call_deferred()
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and not _phone():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	get_tree().create_timer(4.5).timeout.connect(func():
 		_started = true
 		rm.start())
 
+## Téléphone / tablette : pas de souris capturée (les touchers génèrent de faux mouvements de souris).
+func _phone() -> bool:
+	return OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile")
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("release_mouse"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.pressed:
+	elif event is InputEventMouseButton and event.pressed and not _phone():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed("interact"):
 		_toggle_car()

@@ -13,6 +13,7 @@ var _stick_finger := -1
 var _stick_center := Vector2.ZERO
 var _stick_vec := Vector2.ZERO
 var _look_finger := -1
+var _look_last := Vector2.ZERO       # dernière position du doigt qui regarde (déplacement calculé ici, par doigt)
 var _font: Font
 var _fullscreen := true              # navigateur : déjà en plein écran (ou lancé depuis l'écran d'accueil) ?
 var _fs_check := 0.0
@@ -60,7 +61,12 @@ func _input(event: InputEvent) -> void:
 			_stick_vec = (event.position - _stick_center).limit_length(STICK_RADIUS) / STICK_RADIUS
 			_apply_stick()
 		elif event.index == _look_finger:
-			_look(event.relative * LOOK_GAIN)
+			# pas event.relative : dans le navigateur, avec deux doigts qui bougent (joystick + regard),
+			# il peut être calculé depuis la position de l'autre doigt -> la caméra saute dans tous les sens
+			var rel: Vector2 = event.position - _look_last
+			_look_last = event.position
+			if rel.length() < 250.0:
+				_look(rel * LOOK_GAIN)
 		get_viewport().set_input_as_handled()
 		queue_redraw()
 
@@ -83,6 +89,7 @@ func _touch_down(index: int, pos: Vector2) -> void:
 		_apply_stick()
 	elif _look_finger < 0:
 		_look_finger = index
+		_look_last = pos
 		_set_touch_looking(true)
 	queue_redraw()
 
