@@ -37,18 +37,43 @@ const ENTER_BIAS := 0.3           # m : à distance presque égale, la touche fa
 
 ## Où l'on se tient pour ouvrir cette portière (dehors, devant sa poignée, près du bord arrière).
 static func door_spot(door_name: String) -> Vector3:
+	if LIDS.has(door_name):
+		return LIDS[door_name].spot
 	var d: Dictionary = DOORS[door_name]
 	return d.hinge + Vector3(d.side * 0.55, 0.0, d.length * 0.85)
 
-## Portière (autre que celle du conducteur) qu'on peut ouvrir ou fermer d'ici, sinon "".
+# ---------------------------------------------------------------- capot et coffre
+
+## Charnière (axe X) côté pare-brise pour le capot, côté lunette pour le coffre ; angle d'ouverture
+## (rotation.x, positif = l'avant se lève) ; où se tenir pour l'ouvrir.
+const LIDS := {
+	"HOOD": {"hinge": Vector3(0.0, 0.88, -0.87), "open_deg": 55.0, "spot": Vector3(0.0, 0.0, -2.85)},
+	"TRUNK": {"hinge": Vector3(0.0, 0.9, 1.71), "open_deg": -65.0, "spot": Vector3(0.0, 0.0, 2.85)},
+}
+const LID_RADIUS := 1.1
+
+## Rotation (autour de X) du capot ou du coffre ouvert à t.
+static func lid_angle(lid_name: String, t: float) -> float:
+	return deg_to_rad(LIDS[lid_name].open_deg) * clampf(t, 0.0, 1.0)
+
+## Nom affiché dans les indications.
+static func label(door_name: String) -> String:
+	match door_name:
+		"HOOD": return "le capot"
+		"TRUNK": return "le coffre"
+	return "la portière"
+
+## Portière (autre que celle du conducteur), capot ou coffre qu'on peut ouvrir ou fermer d'ici, sinon "".
 static func door_near(car: Transform3D, player_pos: Vector3, car_speed: float) -> String:
 	if absf(car_speed) > MAX_SPEED:
 		return ""
 	var best := ""
 	var best_d := DOOR_RADIUS
-	for door_name in ["FR", "RL", "RR"]:
+	for door_name in ["FR", "RL", "RR", "HOOD", "TRUNK"]:
 		var spot := car * door_spot(door_name)
 		var dist := Vector2(player_pos.x - spot.x, player_pos.z - spot.z).length()
+		if LIDS.has(door_name):
+			dist *= DOOR_RADIUS / LID_RADIUS     # le capot et le coffre sont larges : on y accède de plus loin
 		if dist < best_d:
 			best_d = dist
 			best = door_name

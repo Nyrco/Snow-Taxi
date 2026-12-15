@@ -11,6 +11,7 @@ const CarRadio = preload("res://scripts/car_radio.gd")
 const Climate = preload("res://scripts/climate.gd")
 const Taximeter = preload("res://scripts/taximeter.gd")
 const DoorRules = preload("res://scripts/door_rules.gd")
+const TrunkStorage = preload("res://scripts/trunk_storage.gd")
 
 var failures := 0
 
@@ -36,9 +37,11 @@ func _init() -> void:
 	test_radio()
 	test_climate()
 	test_heater_melts_windshield()
+	test_frozen_windshield()
 	test_taximeter()
 	test_driver_outside_blocks_rides()
 	test_door_rules()
+	test_trunk_storage()
 	if failures == 0:
 		print("ALL TESTS PASSED")
 	else:
@@ -310,8 +313,81 @@ func test_door_rules() -> void:
 		check(DoorRules.interaction(car, car * DoorRules.door_spot(n), 4.0) == "", "%s, taxi qui roule : rien" % n)
 	check(DoorRules.interaction(car, spot, 0.0) == "enter", "devant la portière conducteur : on monte au volant")
 	check(DoorRules.interaction(car, car * Vector3(-1.45, 0, 0.8), 0.0) == "enter", "là où l'on descend du taxi : on remonte au volant")
-	check(DoorRules.interaction(car, car * Vector3(0, 0, -6), 0.0) == "", "devant le capot : rien")
+	check(DoorRules.interaction(car, car * Vector3(0, 0, -6), 0.0) == "", "loin devant le taxi : rien")
+	print("capot et coffre")
+	check(DoorRules.interaction(car, car * Vector3(0.3, 0, -2.9), 0.0) == "HOOD", "devant la calandre : on ouvre le capot")
+	check(DoorRules.interaction(car, car * Vector3(-0.4, 0, 2.8), 0.0) == "TRUNK", "derrière le pare-chocs : on ouvre le coffre")
+	check(DoorRules.interaction(car, car * Vector3(0, 0, 2.8), 3.0) == "", "coffre, taxi qui roule : rien")
+	var hood_tip := Vector3(0, 0, -0.8).rotated(Vector3.RIGHT, DoorRules.lid_angle("HOOD", 1.0))
+	var trunk_tip := Vector3(0, 0, 0.7).rotated(Vector3.RIGHT, DoorRules.lid_angle("TRUNK", 1.0))
+	check(hood_tip.y > 0.5 and trunk_tip.y > 0.5, "capot et coffre se lèvent (vers le haut)")
+	check(DoorRules.label("TRUNK") == "le coffre" and DoorRules.label("RR") == "la portière", "libellés des indications")
 	var hinge_left := Vector3(0, 0, 0.8).rotated(Vector3.UP, DoorRules.open_angle("RL", 1.0))
 	var hinge_right := Vector3(0, 0, 0.8).rotated(Vector3.UP, DoorRules.open_angle("RR", 1.0))
 	check(hinge_left.x < -0.5 and hinge_right.x > 0.5, "les portières s'ouvrent vers l'extérieur des deux côtés")
 	check(is_zero_approx(DoorRules.open_angle("FR", 0.0)), "fermée : angle nul")
+
+func test_trunk_storage() -> void:
+	print("coffre : ranger des objets")
+	var t = TrunkStorage.new()
+	var a := RefCounted.new()
+	var b := RefCounted.new()
+	check(t.count() == 0 and not t.is_full(), "coffre vide au départ")
+	check(t.store(a) == 0 and t.store(b) == 1, "rangés dans les premiers emplacements libres")
+	check(t.store(a) == 0 and t.count() == 2, "ranger deux fois le même objet ne le duplique pas")
+	check(t.take(a) and not t.contains(a) and t.contains(b), "on reprend un objet, l'autre reste")
+	check(t.store(RefCounted.new()) == 0, "l'emplacement libéré resservira")
+	t.store(RefCounted.new())
+	t.store(RefCounted.new())
+	check(t.is_full() and t.store(RefCounted.new()) == -1, "4 objets : le coffre est plein")
+	check(not t.take(a), "on ne reprend pas ce qui n'y est pas")
+	for slot in TrunkStorage.SLOTS:
+		check(slot.x > -0.2 and absf(slot.x) < 0.55 and slot.z > 1.8 and slot.z < 2.2, "emplacement %s : sur le tapis, à côté de la roue de secours" % slot)
+	var car := Transform3D(Basis(Vector3.UP, -1.2), Vector3(3, 0, 8))
+	var behind: Vector3 = car * Vector3(0.2, 0, 2.9)
+	check(TrunkStorage.can_reach(car, behind, 1.0), "derrière le coffre ouvert : on y range")
+	check(not TrunkStorage.can_reach(car, behind, 0.0), "coffre fermé : non")
+	check(not TrunkStorage.can_reach(car, car * Vector3(-1.4, 0, 0.45), 1.0), "devant la portière : trop loin du coffre")
+	var eye := Vector3(0, 1.62, 0)
+	var ground := [Vector3(0.1, 0.1, -0.9), Vector3(1.0, 0.1, 0.2), Vector3(0, 0.1, -3.0)]
+	check(TrunkStorage.aimed(ground, eye, Vector3(0, -1.6, -0.9)) == 0, "on vise l'objet regardé à ses pieds")
+	check(TrunkStorage.aimed(ground, eye, Vector3(0, 0, -1)) == -1, "regard à l'horizon : aucun objet visé")
+	check(TrunkStorage.aimed([Vector3(0, 0.1, -3.0)], eye, Vector3(0, -1.6, -3.0)) == -1, "objet à 3 m : hors de portée")
+
+func test_frozen_windshield() -> void:
+	print("pare-brise gelé au départ")
+	var c = Climate.new()
+	c.ice = 1.0
+	for i in 600:
+		c.update(0.1, false, false)
+	check(c.ice == 1.0 and not c.windshield_clear(), "moteur coupé : il reste gelé")
+	c.level = 3
+	for i in 600:
+		c.update(0.1, false, false)
+	check(c.ice == 1.0, "chauffage réglé mais moteur coupé : rien ne souffle")
+	c.level = 0
+	for i in 600:
+		c.update(0.1, true, false)
+	check(c.ice == 1.0 and c.warmth > 0.99, "moteur allumé sans chauffage : toujours gelé (le moteur chauffe)")
+	var cold = Climate.new()
+	cold.ice = 1.0
+	cold.level = 3
+	var t := 0.0
+	while not cold.windshield_clear() and t < 120.0:
+		cold.update(0.1, true, false)
+		t += 0.1
+	check(t > 15.0 and t < 40.0, "départ à froid, chauffage à 3 : dégivré en %.0f s (l'air chauffe peu à peu)" % t)
+	var slow = Climate.new()
+	slow.ice = 1.0
+	slow.level = 1
+	var t1 := 0.0
+	while not slow.windshield_clear() and t1 < 300.0:
+		slow.update(0.1, true, false)
+		t1 += 0.1
+	check(t1 > t * 1.8, "chauffage à 1 : bien plus lent (%.0f s)" % t1)
+	var w = Climate.new()
+	w.warmth = 1.0
+	check(w.air_heat() > 0.99 and Climate.new().air_heat() < 0.2, "air froid au démarrage, chaud moteur chaud")
+	for i in 3000:
+		w.update(0.1, false, false)
+	check(w.warmth < 0.1 and w.ice > 0.0, "moteur coupé longtemps : il refroidit et le givre revient")

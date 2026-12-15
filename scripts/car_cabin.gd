@@ -14,6 +14,8 @@ var gps: Node3D
 var speed_needle: Node3D
 var rpm_needle: Node3D
 var fuel_needle: Node3D
+var temp_fill: Node3D            # jauge de température moteur (barre qui monte en chauffant)
+var defrost_knob: Node3D
 var radio_label: Label3D
 var radio_screen: MeshInstance3D
 var radio_knobs: Array[Node3D] = []
@@ -38,6 +40,7 @@ var door_edge: Marker3D          # haut de la portière, côté arrière (pour l
 var dome_light: OmniLight3D
 var wheels: Array[Node3D] = []
 var doors := {}                  # "FL" (conducteur), "FR", "RL", "RR" -> pivot à la charnière
+var lids := {}                   # "HOOD", "TRUNK" -> pivot à la charnière (axe X)
 var _door_t := {"FL": 0.0, "FR": 0.0, "RL": 0.0, "RR": 0.0}
 var _wheel_spin := 0.0
 
@@ -156,6 +159,20 @@ func _build_body(car: Node3D) -> void:
 	for pair in [["DriverDoor", "FL"], ["DoorFR", "FR"], ["DoorRL", "RL"], ["DoorRR", "RR"]]:
 		var body_door: Node3D = model.find_child(pair[0], true, false)
 		body_door.reparent(doors[pair[1]], true)
+	for pair in [["Hood", "HOOD"], ["Trunk", "TRUNK"]]:
+		lids[pair[1]] = node(car, DoorRules.LIDS[pair[1]].hinge)
+		var lid: Node3D = model.find_child(pair[0], true, false)
+		lid.reparent(lids[pair[1]], true)
+		var lamp := OmniLight3D.new()       # lampe de coffre / de compartiment moteur, allumée à l'ouverture
+		lamp.name = "Lamp"
+		lamp.position = Vector3(0, -0.12, -0.35 if pair[1] == "HOOD" else 0.3)
+		lamp.light_color = Color(1.0, 0.85, 0.6)
+		lamp.light_energy = 0.0
+		lamp.omni_range = 1.4
+		lamp.light_specular = 0.1
+		lamp.light_volumetric_fog_energy = 0.0
+		lamp.visible = false
+		lids[pair[1]].add_child(lamp)
 	part(car, Vector3(0, 1.52, 0.45), Vector3(1.66, 0.03, 1.86), mat("headliner", Color(0.16, 0.15, 0.14)))
 	# appuis de vitres intérieurs (la ligne de ceinture du modèle monte à 0,95)
 	var sill := mat("door_panel", Color(0.1, 0.09, 0.085))
@@ -218,6 +235,12 @@ func set_door_open(t: float) -> void:
 ## Ouvre une portière ("FL", "FR", "RL", "RR") de t (0 fermée à 1 grande ouverte).
 ## Le plafonnier s'allume dès qu'une portière s'entrouvre.
 func set_door(door_name: String, t: float) -> void:
+	if lids.has(door_name):
+		lids[door_name].rotation.x = DoorRules.lid_angle(door_name, t)
+		var lamp: OmniLight3D = lids[door_name].get_node("Lamp")
+		lamp.visible = t > 0.05
+		lamp.light_energy = 1.2 * clampf(t * 2.0, 0.0, 1.0)
+		return
 	_door_t[door_name] = clampf(t, 0.0, 1.0)
 	doors[door_name].rotation.y = DoorRules.open_angle(door_name, t)
 	var most := 0.0
@@ -325,6 +348,14 @@ func _build_cluster(car: Node3D) -> void:
 	lit(label(cl, Vector3(0, 0.02, 0.0112), "ESSENCE", 26, Color(1.0, 0.7, 0.4, 0.85), 0.00016))
 	fuel_needle = node(cl, Vector3(0, 0.022, 0.0125))
 	part(fuel_needle, Vector3(0, 0.012, 0), Vector3(0.003, 0.026, 0.0015), needle_mat)
+	# température moteur : barre verticale à droite du compte-tours, bleue à froid, orange à chaud
+	part(cl, Vector3(0.225, 0.0, 0.006), Vector3(0.016, 0.11, 0.004), bezel)
+	part(cl, Vector3(0.225, 0.0, 0.008), Vector3(0.012, 0.104, 0.004), face)
+	temp_fill = node(cl, Vector3(0.225, -0.05, 0.0105))
+	part(temp_fill, Vector3(0, 0.05, 0), Vector3(0.008, 0.1, 0.0015), mat("temp_fill", Color(1.0, 0.45, 0.1), 3.0, true))
+	temp_fill.scale.y = 0.05
+	lit(label(cl, Vector3(0.225, 0.064, 0.0112), "H", 30, Color(1.0, 0.3, 0.2), 0.00016))
+	lit(label(cl, Vector3(0.225, -0.064, 0.0112), "°C", 30, Color(0.5, 0.75, 1.0), 0.00016))
 	# voyants, en ligne sous la jauge, chacun avec son nom
 	var specs := [["oil", Color(1, 0.15, 0.1), -0.03, "HUILE"], ["battery", Color(1, 0.15, 0.1), -0.01, "BATT"],
 		["lights", Color(0.2, 1, 0.3), 0.01, "FEUX"], ["heater", Color(1, 0.55, 0.1), 0.03, "CHAUF"]]
@@ -410,6 +441,8 @@ func _build_center_stack(car: Node3D) -> void:
 			temp_knob = k
 		elif x < 0.01:
 			fan_knob = k
+		else:
+			defrost_knob = k
 	lit(label(st, Vector3(-0.09, -0.052, 0.0172), "TEMP", 34, legend, 0.00016))
 	lit(label(st, Vector3(0.0, -0.052, 0.0172), "VENTIL.", 34, legend, 0.00016))
 	lit(label(st, Vector3(0.09, -0.052, 0.0172), "DÉGIVR.", 34, legend, 0.00016))
@@ -617,6 +650,11 @@ func update(delta: float, s: Dictionary) -> void:
 	var heat: int = s.heater
 	fan_knob.rotation.z = lerp_angle(fan_knob.rotation.z, -heat * 0.9, delta * 10.0)
 	temp_knob.rotation.z = lerp_angle(temp_knob.rotation.z, -0.9 if heat > 0 else 0.6, delta * 10.0)
+	defrost_knob.rotation.z = lerp_angle(defrost_knob.rotation.z, -1.2 if heat > 0 and s.get("ice", 0.0) > 0.0 else 0.0, delta * 10.0)
+	var warm: float = s.get("warmth", 1.0)
+	temp_fill.scale.y = maxf(0.05, warm * 0.75) if engine_on or warm > 0.05 else 0.05
+	temp_fill.get_child(0).material_override = mat("temp_cold", Color(0.3, 0.6, 1.0), 3.0, true) if warm < 0.5 else mat("temp_fill", Color(1.0, 0.45, 0.1), 3.0, true)
+	temp_fill.visible = engine_on
 	for i in fan_digits.size():
 		if not engine_on:
 			fan_digits[i].modulate = Color(0.25, 0.2, 0.15, 0.6)

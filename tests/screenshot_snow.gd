@@ -13,6 +13,7 @@ func _initialize() -> void:
 	if args.size() > 0:
 		out_dir = args[0]
 	main = load("res://scenes/main.tscn").instantiate()
+	main.cold_start = false            # sinon : moteur coupé et pare-brise gelé au départ
 	root.add_child(main)
 
 ## Avance la neige accumulée comme si `seconds` secondes s'étaient écoulées.

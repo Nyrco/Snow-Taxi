@@ -21,6 +21,7 @@ Jeu semi-horreur en 3D low poly (Godot 4.3). Vous êtes chauffeur de taxi dans u
 | Autoradio (Radio Nocturne → Fréquence perdue → arrêt) | T | Croix ↑ |
 | Chauffage / désembuage (0 → 1 → 2 → 3 → 0) | H | Croix ↓ |
 | Descendre / monter dans le taxi (à l'arrêt) | F | B |
+| À pied : ouvrir une portière, le capot, le coffre ; prendre / poser / ranger un objet | F | B |
 | Marcher (à pied) | Z-Q-S-D (AZERTY) / W-A-S-D / flèches | Stick gauche |
 | Courir (à pied) | Maj | L3 (clic du stick gauche) |
 | Libérer la souris | Échap | |
@@ -43,19 +44,22 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Impossible de descendre si un mur, une haie ou une voiture bloque la portière.
 - Les quatre portières s'ouvrent : à pied, devant la poignée d'une autre portière, **F / B** l'ouvre ou la ferme (« F / B : ouvrir la portière »). Elles se referment d'elles-mêmes dès que le taxi roule.
 - Le client monte et descend par la portière arrière droite : on la voit s'ouvrir, on l'entend claquer.
+- **Capot et coffre** : devant la calandre ou derrière le pare-chocs, **F / B** les ouvre ou les ferme. Sous le capot : bloc moteur, radiateur, batterie, lave-glace ; dans le coffre : tapis et roue de secours. Une lampe s'allume dedans à l'ouverture. La neige du capot se lève avec lui ; capot et coffre se referment quand le taxi roule.
+- **Coffre fonctionnel** : au dépôt, une valise, un jerrican, un colis et un sac de sel attendent derrière le taxi. En les regardant, **F / B** les prend (on les porte à deux mains, devant soi). Coffre ouvert et en se tenant derrière, **F / B** range l'objet porté (4 places, à côté de la roue de secours) ; ailleurs, il le pose au sol. Les objets rangés voyagent avec le taxi et peuvent être repris coffre ouvert. Mains pleines, on ne monte pas au volant : il faut d'abord poser ou ranger.
 
 ## Habitacle, radio et chauffage
 - Tableau de bord rétroéclairé (s'éteint moteur coupé) : compteur 0-180 km/h et compte-tours 0-8 chiffrés, zone rouge, jauge d'essence, voyants nommés ; inscriptions lisibles sur l'autoradio et le chauffage (vitesse de ventilation allumée). Compteur, jauge d'essence, voyants (huile, batterie, phares, chauffage), volant 3 branches qui tourne, levier de vitesses, frein à main, sièges, banquette arrière, contre-portes avec manivelles, pare-soleil, plafonnier, désodorisant sapin.
 - Autoradio (moteur allumé seulement) : **94.7 Radio Nocturne** (musique calme) et **107.3 Fréquence perdue** (parasites, balayages, bips). L'écran se brouille quand il se passe quelque chose d'étrange.
 - Radio CB du central (« CANAL 14 ») séparée de l'autoradio : son voyant clignote à chaque appel.
-- Buée : les vitres s'embuent peu à peu (deux fois plus vite avec un passager). Le chauffage (3 vitesses, voyants et bruit de soufflerie) l'enlève et dégivre aussi le pare-brise.
+- **Départ à froid** : la nuit commence moteur coupé et **pare-brise gelé** (givre opaque ; les essuie-glaces n'y peuvent rien). Il faut démarrer (**E / Y**) puis mettre le chauffage (**H / croix ↓**). Le moteur chauffe en ~20 s (jauge de température à droite du compte-tours, bleue puis orange) : l'air soufflé, froid au début, fond le givre de plus en plus vite, d'abord en bas devant les bouches de dégivrage. Chauffage à 3 : pare-brise dégagé en ~17 s ; à 1 : ~35 s. Indication à l'écran avec le pourcentage. Moteur coupé longtemps, le moteur refroidit et le givre revient.
+- Buée : les vitres s'embuent peu à peu (deux fois plus vite avec un passager). Le chauffage (3 vitesses, voyants, bouton de dégivrage, volets qui vibrent et bruit de soufflerie) l'enlève, plus vite moteur chaud, et fait aussi fondre la neige du pare-brise.
 - Taximètre : prise en charge 3,10 €, 1,25 €/km, 0,60 €/min à l'arrêt ; affiche LIBRE / OCCUPÉ.
 - Boussole GPS sur le tableau de bord qui pointe vers la destination.
 - Réglages : `scripts/car_cabin.gd` (modèle), `scripts/climate.gd`, `scripts/car_radio.gd`, `scripts/taximeter.gd`.
 
 ## Le taxi (modèle Blender)
 - Carrosserie de berline années 80 modélisée dans Blender par script : `tools/blender/build_taxi.py` → `models/taxi.glb` (~26 000 triangles). Caisse « loftée » puis lissée, pavillon avec ouvertures de vitres arrondies, roues et enjoliveurs tournés, pare-chocs chromés enveloppants, calandre, doubles phares ronds, feux arrière, damier, lanterne TAXI, plaques « TX 042 ».
-- Nœuds utilisés par le jeu : `DriverDoor`, `DoorFR`, `DoorRL`, `DoorRR` (origine à la charnière ; chacune emporte sa tôle, le cadre de sa vitre, sa vitre, sa poignée et son damier), `Wheel_FL/FR/RL/RR` (tournent avec la vitesse, les roues avant braquent).
+- Nœuds utilisés par le jeu : `DriverDoor`, `DoorFR`, `DoorRL`, `DoorRR` (origine à la charnière ; chacune emporte sa tôle, le cadre de sa vitre, sa vitre, sa poignée et son damier), `Hood`, `Trunk` (capot et coffre : tôle qui suit la carrosserie, origine à la charnière), `Wheel_FL/FR/RL/RR` (tournent avec la vitesse, les roues avant braquent).
 - Le pare-brise et la vitre de la portière restent ceux du jeu (neige, buée, essuie-glaces). L'habitacle reste construit dans `car_cabin.gd`.
 - Régénérer (Blender 4, `python3-numpy` pour l'export glTF) :
 ```
@@ -68,7 +72,9 @@ blender -b -P tools/blender/build_taxi.py -- models/taxi.glb [dossier_apercus]
 - `scripts/city.gd` : quartier pavillonnaire procédural (pavillons, jardins, sapins), adresses, lampadaires.
 - `scripts/car.gd` + `car_physics.gd` : conduite, phares, rétroviseur réel, neige sur la voiture.
 - `scripts/car_cabin.gd` : habitacle, intégration du modèle Blender (portière conducteur mobile), animations du tableau de bord.
-- `scripts/player.gd` + `door_rules.gd` : le chauffeur à pied (jambes, mains, séquences pour monter / descendre).
+- `scripts/player.gd` + `door_rules.gd` : le chauffeur à pied (jambes, mains, séquences pour monter / descendre), portières, capot et coffre.
+- `scripts/trunk_storage.gd` + `carry_item.gd` : le coffre (emplacements) et les objets qu'on porte.
+- `scripts/climate.gd` + `shaders/frost.gdshader` : chauffage, température moteur, buée, givre.
 - `scripts/ride_manager.gd` : déroulement des courses (machine à états).
 - `scripts/passengers.gd` : **les clients et leurs dialogues**. C'est ici qu'on ajoute des histoires.
 - `scripts/atmosphere.gd` : nuit, brouillard volumétrique, neige.
@@ -78,5 +84,8 @@ blender -b -P tools/blender/build_taxi.py -- models/taxi.glb [dossier_apercus]
 ```
 godot --headless --path . -s tests/run_tests.gd
 godot --headless --path . -s tests/play_walk.gd     # descendre, marcher, remonter, en temps réel
+godot --headless --path . -s tests/play_trunk.gd    # prendre une valise, la ranger dans le coffre, rouler
 xvfb-run godot --path . -s tests/screenshot_taxi.gd -- <dossier>   # le taxi vu de dehors
+xvfb-run godot --path . -s tests/screenshot_trunk.gd -- <dossier>  # objets et coffre
+xvfb-run godot --path . -s tests/screenshot_frost.gd -- <dossier>  # pare-brise gelé, dégivrage
 ```

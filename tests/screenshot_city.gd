@@ -12,6 +12,7 @@ func _initialize() -> void:
 	if args.size() > 0:
 		out_dir = args[0]
 	main = load("res://scenes/main.tscn").instantiate()
+	main.cold_start = false            # sinon : moteur coupé et pare-brise gelé au départ
 	root.add_child(main)
 
 ## Pose le taxi sur la voie devant une adresse ; la parcelle est à sa droite (yaw négatif = regarder à droite).

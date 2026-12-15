@@ -16,6 +16,7 @@ import sys
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = ARGS[0] if ARGS else "taxi.glb"
@@ -354,6 +355,62 @@ bpy.context.view_layer.update()
 smooth(body)
 door = DOOR_OBJ["DriverDoor"]
 
+# ---------------------------------------------------------------- capot et coffre : une peau de tôle qui pivote
+# Le capot pivote sur son bord arrière (devant le pare-brise), le coffre sur son bord avant (sous la lunette).
+LIDS = {
+    #          boîte de la peau (centre, taille)                          charnière          creux dessous (centre, taille)
+    "Hood": (((0, 0.86, -1.6555), (1.594, 0.28, 1.589)), (0, 0.88, -0.87), ((0, 0.62, -1.52), (1.5, 0.3, 1.24))),
+    "Trunk": (((0, 0.925, 2.0765), (1.594, 0.25, 0.747)), (0, 0.9, 1.71), ((0, 0.66, 1.99), (1.5, 0.34, 0.5))),
+}
+LID_OBJ = {}
+for name, ((bc, bs), hinge_pt, (cc, cs)) in LIDS.items():
+    # la tôle : une grille posée sur la caisse (lancer de rayons vertical), bords nets, puis épaissie
+    bvh = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    nx, nz = 18, 22
+    x0, x1 = bc[0] - bs[0] / 2 + 0.006, bc[0] + bs[0] / 2 - 0.006
+    z0, z1 = bc[2] - bs[2] / 2 + 0.006, bc[2] + bs[2] / 2 - 0.006
+    ylo, yhi = bc[1] - bs[1] / 2, bc[1] + bs[1] / 2
+    verts, mats, last = [], [], bc[1]
+    for j in range(nz + 1):
+        for i in range(nx + 1):
+            x = x0 + (x1 - x0) * i / nx
+            z = z0 + (z1 - z0) * j / nz
+            hit, _n, face, _d = bvh.ray_cast(G(x, yhi + 0.5, z), Vector((0, 0, -1)))
+            y = hit.z if hit is not None and ylo - 0.05 < hit.z < yhi + 0.05 else last
+            last = y
+            verts.append(G(x, y, z))
+            mats.append(body.data.polygons[face].material_index if hit is not None and face is not None else 0)
+    faces = [(j * (nx + 1) + i, j * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i)
+             for j in range(nz) for i in range(nx)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    for f in me.polygons:                      # dessus vers le haut
+        if f.normal.z < 0:
+            f.flip()
+    me.update()
+    for m in body.data.materials:
+        me.materials.append(m)
+    for f in me.polygons:
+        f.material_index = mats[f.vertices[0]]
+    lid = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(lid)
+    sol = lid.modifiers.new("Peau", "SOLIDIFY")
+    sol.thickness = 0.03
+    sol.offset = -1.0
+    sol.use_even_offset = True
+    gap = (bs[0], bs[1] + 0.012, bs[2])
+    boolean(body, cutter(box("Gap" + name, (bc[0], bc[1] - 0.006, bc[2]), gap, None)))
+    boolean(body, cutter(box("Bay" + name, cc, cs, None), "Well"))       # compartiment moteur / malle
+    apply_all(lid)
+    apply_all(body)
+    h = G(*hinge_pt)
+    lid.data.transform(Matrix.Translation(-h))
+    lid.location = h
+    smooth(lid)
+    LID_OBJ[name] = lid
+bpy.context.view_layer.update()
+smooth(body)
+
 
 def door_at(sx, z):
     """Portière (objet) qui porte ce point du flanc, sinon la caisse."""
@@ -614,7 +671,21 @@ for sx in (-1, 1):
 box("RearPlateRecess", (0, 0.6, 2.29), (0.46, 0.13, 0.02), "Trim", bev=0.006)
 box("RearPlate", (0, 0.6, 2.3), (0.42, 0.105, 0.012), "Plate", bev=0.004)
 text("PlateTextR", "TX 042", (0, 0.6, 2.308), 0.068, "back", "Ink")
-box("TrunkLock", (0, 0.86, 2.285), (0.07, 0.03, 0.012), "Chrome", bev=0.005)
+box("TrunkLock", (0, 0.86, 2.285), (0.07, 0.03, 0.012), "Chrome", LID_OBJ["Trunk"], bev=0.005)
+
+# ---------------------------------------------------------------- sous le capot, dans le coffre
+box("EngineBlock", (0, 0.62, -1.45), (0.5, 0.24, 0.6), "Grille", bev=0.02)
+box("ValveCover", (0, 0.755, -1.45), (0.36, 0.04, 0.5), "Chrome", bev=0.01)
+for i in range(4):
+    lathe("Plug", [(0.0001, 0.0), (0.012, 0.0), (0.012, 0.04), (0.0001, 0.05)], (0.22, 0.72, -1.65 + i * 0.13), 1, "Rubber", 8)
+box("Radiator", (0, 0.62, -2.12), (1.2, 0.22, 0.05), "Grille")
+box("Battery", (0.52, 0.6, -1.95), (0.24, 0.17, 0.16), "Trim", bev=0.01)
+box("BatteryTerm", (0.52, 0.695, -1.95), (0.18, 0.02, 0.04), "Chrome")
+box("WasherTank", (-0.55, 0.62, -1.9), (0.16, 0.2, 0.2), "Glass", bev=0.02)
+box("TrunkMat", (0, 0.5, 1.99), (1.46, 0.02, 0.48), "Rubber")
+spare = lathe("SpareTire", [(0.12, -0.08), (0.18, -0.08), (0.21, -0.05), (0.21, 0.05), (0.18, 0.08), (0.12, 0.08)],
+              (-0.45, 0.59, 2.0), 1, "Rubber", 24)
+spare.rotation_euler = (0, math.radians(90), 0)         # couchée à plat au fond de la malle
 exh = lathe("Exhaust", [(0.0001, 0.0), (0.025, 0.0), (0.03, 0.01), (0.03, 0.2)], (0.5, 0.3, 2.15), 1, "Chrome", 12)
 exh.rotation_euler = (0, 0, math.radians(-90))
 box("FuelCap", (0.908, 0.78, 1.8), (0.008, 0.08, 0.1), "Chrome", bev=0.004)
@@ -748,10 +819,15 @@ if PREVIEW_DIR:
     if not only or "portieres" in only.split(","):
         for name, (sx, z0, z1) in DOOR_SPEC.items():          # aperçu : les quatre portières ouvertes
             DOOR_OBJ[name].rotation_euler = (0, 0, math.radians(-62 if sx < 0 else 62))
-        for nm, pos, at in (("portieres_gauche", (-4.6, 2.0, -2.6), (0, 0.8, 0.3)),
+        LID_OBJ["Hood"].rotation_euler = (math.radians(55), 0, 0)      # capot levé, coffre ouvert
+        LID_OBJ["Trunk"].rotation_euler = (math.radians(-65), 0, 0)
+        for nm, pos, at in (("capot_ouvert", (-2.6, 2.4, -4.2), (0, 0.7, -1.5)),
+                            ("coffre_ouvert", (1.8, 2.5, 4.4), (0, 0.6, 1.9)),
+                            ("portieres_gauche", (-4.6, 2.0, -2.6), (0, 0.8, 0.3)),
                             ("portieres_droite", (4.4, 2.2, 3.4), (0, 0.8, 0.2))):
             cam.data.lens = 35
             cam.location = G(*pos)
+            cam.rotation_mode = "QUATERNION"
             cam.rotation_quaternion = (G(*at) - cam.location).to_track_quat("-Z", "Y")
             scene.render.filepath = os.path.join(PREVIEW_DIR, "taxi_" + nm + ".png")
             bpy.ops.render.render(write_still=True)

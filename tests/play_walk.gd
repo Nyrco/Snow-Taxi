@@ -11,6 +11,7 @@ var ok := true
 
 func _initialize() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
+	main.cold_start = false            # sinon : moteur coupé et pare-brise gelé au départ
 	root.add_child(main)
 
 func _check(cond: bool, label: String) -> void:

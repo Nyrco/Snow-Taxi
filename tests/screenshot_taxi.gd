@@ -11,9 +11,11 @@ const VIEWS := [
 	["t2_taxi_profil", Vector3(5.6, 1.2, 0.2), Vector3(0, 0.75, 0.0)],
 	["t3_taxi_arriere_trois_quarts", Vector3(3.0, 1.7, 4.6), Vector3(0, 0.75, 0.4)],
 	["t4_taxi_roue_et_portiere", Vector3(-2.6, 0.9, -1.4), Vector3(-0.8, 0.6, -0.6)],
-	["t5_portieres_ouvertes_gauche", Vector3(-3.6, 1.8, -1.4), Vector3(0, 0.8, 0.4)],
-	["t6_portieres_ouvertes_droite", Vector3(3.4, 1.8, 2.6), Vector3(0, 0.8, 0.2)],
-	["t7_portiere_client_ouverte", Vector3(3.0, 1.5, 0.2), Vector3(0.6, 0.9, 0.8)],
+	["t5_portieres_ouvertes_gauche", Vector3(-3.6, 1.8, -1.4), Vector3(0, 0.8, 0.4), ["FL", "FR", "RL", "RR"]],
+	["t6_portieres_ouvertes_droite", Vector3(3.4, 1.8, 2.6), Vector3(0, 0.8, 0.2), ["FL", "FR", "RL", "RR"]],
+	["t7_portiere_client_ouverte", Vector3(3.0, 1.5, 0.2), Vector3(0.6, 0.9, 0.8), ["RR"]],
+	["t8_capot_ouvert", Vector3(-1.9, 2.1, -4.3), Vector3(0, 0.75, -1.5), ["HOOD"]],
+	["t9_coffre_ouvert", Vector3(1.4, 2.3, 4.4), Vector3(0, 0.65, 1.95), ["TRUNK"]],
 ]
 const OPEN_FROM := 4       # à partir de cette vue, les portières sont ouvertes
 
@@ -22,6 +24,7 @@ func _initialize() -> void:
 	if args.size() > 0:
 		out_dir = args[0]
 	main = load("res://scenes/main.tscn").instantiate()
+	main.cold_start = false            # sinon : moteur coupé et pare-brise gelé au départ
 	root.add_child(main)
 
 func _process(_delta: float) -> bool:
@@ -42,11 +45,10 @@ func _process(_delta: float) -> bool:
 		return true
 	var v: Array = VIEWS[i]
 	if i >= OPEN_FROM and (frame - 70) % 8 == 0:
-		var all_open := i < VIEWS.size() - 1           # dernière vue : seulement la portière du client
-		for door_name in ["FR", "RL"]:
-			car.set_door_target(door_name, all_open)
-		car.set_door_target("RR", true)
-		car.cabin.set_door("FL", 1.0 if all_open else 0.0)
+		var open: Array = v[3]
+		for door_name in ["FR", "RL", "RR", "HOOD", "TRUNK"]:
+			car.set_door_target(door_name, open.has(door_name))
+		car.cabin.set_door("FL", 1.0 if open.has("FL") else 0.0)
 	var C: Transform3D = car.global_transform
 	cam.global_position = C * v[1]
 	cam.look_at(C * v[2], Vector3.UP)

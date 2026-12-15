@@ -13,6 +13,9 @@ const AudioScript = preload("res://scripts/audio.gd")
 const Weather = preload("res://scripts/weather.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const DoorRules = preload("res://scripts/door_rules.gd")
+const Climate = preload("res://scripts/climate.gd")
+const TrunkStorage = preload("res://scripts/trunk_storage.gd")
+const CarryItem = preload("res://scripts/carry_item.gd")
 
 const SNOW_FALL_SPEED := 2.4   # m/s, vitesse de chute moyenne des flocons
 
@@ -33,6 +36,9 @@ var _started := false
 var _flickering := {}        # SpotLight3D -> temps restant
 var _base_energy := {}
 var _stopped_for := 0.0
+var cold_start := true          # moteur coupé et pare-brise gelé au lancement (les essais le désactivent)
+var trunk = TrunkStorage.new()   # ce qui est rangé dans le coffre
+var items: Array = []            # objets qu'on peut porter (carry_item.gd)
 
 func _ready() -> void:
 	InputSetup.setup()
@@ -48,6 +54,9 @@ func _ready() -> void:
 	var depot: Vector3 = city.get_addresses()[City.DEPOT]
 	car.global_position = depot + Vector3(-8, 0.1, 0)
 	car.rotation.y = -PI / 2.0
+	if cold_start:                 # début de nuit : moteur froid, pare-brise gelé
+		car.engine_on = false
+		car.climate.ice = 1.0
 	car.bumped.connect(func(_s): audio.radio_burst(0.15))
 
 	player = CharacterBody3D.new()
@@ -59,6 +68,7 @@ func _ready() -> void:
 	player.door_sound.connect(func(kind): audio.door(kind))
 	car.door_sound.connect(func(kind): audio.door(kind))
 	player.exited_car.connect(func(): hud.set_hint(""))
+	_spawn_items()
 
 	_build_beacon()
 	hud = CanvasLayer.new()
@@ -143,15 +153,17 @@ func _update_objective() -> void:
 	if player.busy:
 		hud.set_hint("")
 	elif not car.driver_inside:
-		var what := DoorRules.interaction(car.global_transform, player.global_position, car.forward_speed)
-		if what == "enter":
-			hud.set_hint("F / B : monter dans le taxi")
-		elif what != "":
-			hud.set_hint("F / B : %s la portière" % ("fermer" if car.door_targets[what] else "ouvrir"))
-		else:
-			hud.set_hint("")
+		hud.set_hint(_foot_hint())
+	elif not car.engine_on and car.climate.ice > 0.15:
+		hud.set_hint("Pare-brise givré — E / Y : démarrer le moteur, puis H / croix ↓ : chauffage")
 	elif not car.engine_on:
 		hud.set_hint("Moteur coupé — E / Y pour démarrer  ·  F / B : descendre")
+	elif car.climate.ice > 0.15 and car.climate.level == 0:
+		hud.set_hint("Pare-brise givré — H / croix ↓ : chauffage pour dégivrer")
+	elif car.climate.ice > 0.15:
+		hud.set_hint("Dégivrage… %d %%%s%s" % [roundi((1.0 - car.climate.ice) * 100.0),
+			"  (moteur encore froid)" if car.climate.warmth < 0.5 else "",
+			"  ·  H : plus fort" if car.climate.level < Climate.MAX_LEVEL else ""])
 	elif car.climate.mist > 0.45 and car.climate.level == 0:
 		hud.set_hint("Buée — H / croix ↓ : chauffage")
 	else:
@@ -256,11 +268,89 @@ func _toggle_car() -> void:
 			else:
 				player.exit_car(car)
 		return
+	if player.held != null:
+		_put_down()
+		return
+	var item := _aimed_item()
+	if item != null:
+		_pick_up(item)
+		return
 	var what := DoorRules.interaction(car.global_transform, player.global_position, car.forward_speed)
 	if what == "enter":
 		player.enter_car(car)
 	elif what != "":
 		car.toggle_door(what)
+
+# ---------------------------------------------------------------- objets et coffre
+
+## Quelques affaires laissées derrière le taxi au dépôt : à ranger dans le coffre.
+func _spawn_items() -> void:
+	var ground := car.global_position.y - 0.1
+	for e in [["valise", Vector3(-1.7, 0, 3.1), 25.0], ["jerrican", Vector3(-1.1, 0, 3.6), -30.0],
+			["colis", Vector3(-2.3, 0, 3.6), 70.0], ["sel", Vector3(-0.4, 0, 3.9), 5.0]]:
+		var item := Node3D.new()
+		item.set_script(CarryItem)
+		item.setup(e[0])
+		add_child(item)
+		var p: Vector3 = car.global_transform * e[1]
+		item.global_position = Vector3(p.x, ground, p.z)
+		item.rotation.y = car.rotation.y + deg_to_rad(e[2])
+		items.append(item)
+
+func _trunk_reachable() -> bool:
+	return TrunkStorage.can_reach(car.global_transform, player.global_position, car.door_amount("TRUNK"))
+
+## L'objet regardé, à portée de main (au sol, ou dans le coffre ouvert), sinon null.
+func _aimed_item() -> Node3D:
+	var candidates := items.filter(func(i): return i != player.held and (not trunk.contains(i) or _trunk_reachable()))
+	var cam: Transform3D = player.camera.global_transform
+	var k := TrunkStorage.aimed(candidates.map(func(i): return i.center()), cam.origin, -cam.basis.z)
+	return candidates[k] if k >= 0 else null
+
+func _pick_up(item: Node3D) -> void:
+	trunk.take(item)
+	player.carry(item)
+	audio.door("open")
+
+## Range l'objet porté dans le coffre ouvert (si l'on est derrière), sinon le pose au sol devant soi.
+func _put_down() -> void:
+	var item: Node3D = player.held
+	if _trunk_reachable():
+		var slot: int = trunk.store(item)
+		if slot < 0:
+			hud.say("", "Le coffre est plein.", false)
+			return
+		player.release()
+		item.reparent(car, false)          # rangé : il voyage avec le taxi
+		item.transform = Transform3D(Basis(), TrunkStorage.SLOTS[slot])
+		audio.door("slam")
+		return
+	player.release()
+	item.reparent(self, false)
+	item.global_transform = Transform3D(Basis(Vector3.UP, player.rotation.y), player.drop_point())
+	audio.footstep()
+
+## Indication à pied : objet porté, objet visé, portière / capot / coffre.
+func _foot_hint() -> String:
+	if player.held != null:
+		var held_name: String = player.held.display_name
+		if _trunk_reachable():
+			if trunk.is_full():
+				return "Le coffre est plein (%d/%d)" % [trunk.count(), TrunkStorage.CAPACITY]
+			return "F / B : ranger %s dans le coffre (%d/%d)" % [held_name, trunk.count(), TrunkStorage.CAPACITY]
+		return "F / B : poser %s" % held_name
+	var item := _aimed_item()
+	if item != null:
+		return "F / B : prendre %s%s" % [item.display_name, " (coffre)" if trunk.contains(item) else ""]
+	var what := DoorRules.interaction(car.global_transform, player.global_position, car.forward_speed)
+	if what == "enter":
+		return "F / B : monter dans le taxi"
+	if what == "":
+		return ""
+	var hint := "F / B : %s %s" % ["fermer" if car.door_targets[what] else "ouvrir", DoorRules.label(what)]
+	if what == "TRUNK" and car.door_targets[what]:
+		hint += "  ·  coffre : %d/%d" % [trunk.count(), TrunkStorage.CAPACITY]
+	return hint
 
 ## Le client ouvre la portière arrière droite, puis la referme au bout de « hold » secondes.
 func _passenger_door(hold: float) -> void:

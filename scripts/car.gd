@@ -4,6 +4,7 @@ extends CharacterBody3D
 const CarPhysics = preload("res://scripts/car_physics.gd")
 const SnowCover = preload("res://scripts/snow_cover.gd")
 const SnowShader = preload("res://shaders/snow_cover.gdshader")
+const FrostShader = preload("res://shaders/frost.gdshader")
 const CarCabin = preload("res://scripts/car_cabin.gd")
 const CarRadio = preload("res://scripts/car_radio.gd")
 const Climate = preload("res://scripts/climate.gd")
@@ -41,11 +42,12 @@ var wind := Vector3.ZERO          # vent (repère monde), fourni par main
 var cover = SnowCover.new()
 var radio = CarRadio.new()
 var climate = Climate.new()
+var _frost_mat: ShaderMaterial
 var meter = Taximeter.new()
 var cabin = CarCabin.new()
 var passenger_aboard := false
-var door_targets := {"FR": false, "RL": false, "RR": false}   # portières passagers : ouvertes ou non
-var _door_t := {"FR": 0.0, "RL": 0.0, "RR": 0.0}
+var door_targets := {"FR": false, "RL": false, "RR": false, "HOOD": false, "TRUNK": false}   # ouvert ou non
+var _door_t := {"FR": 0.0, "RL": 0.0, "RR": 0.0, "HOOD": 0.0, "TRUNK": 0.0}
 var cb_flash := 0.0               # secondes de clignotement de la CB (appel du central)
 var radio_glitch := 0.0           # secondes de brouillage de l'autoradio
 var throttle_input := 0.0
@@ -87,6 +89,7 @@ func _ready() -> void:
 	_build_mirror()
 	_build_snow_cover()
 	cabin.build_mist(self, _noise_tex)
+	_build_frost()
 	camera = Camera3D.new()
 	camera.position = Vector3(-0.38, 1.18, 0.15)
 	camera.fov = 72.0
@@ -200,6 +203,7 @@ func _process(delta: float) -> void:
 	var wind_local := global_transform.basis.inverse() * wind
 	cover.update(delta, engine_on, forward_speed, wipers_on, wind_local, climate.effective_level(engine_on))
 	_apply_snow_cover()
+	_frost_mat.set_shader_parameter("ice", climate.ice)
 	cabin.update_wheels(delta, forward_speed, _steer)
 	_update_doors(delta)
 	var gps_angle := 0.0
@@ -210,6 +214,7 @@ func _process(delta: float) -> void:
 	cabin.update(delta, {
 		"engine_on": engine_on, "steer": _steer, "wipers_on": wipers_on, "speed": forward_speed,
 		"throttle": throttle_input, "heater": climate.effective_level(engine_on), "mist": climate.mist,
+		"warmth": climate.warmth, "ice": climate.ice,
 		"radio_text": radio.display(), "radio_index": radio.index, "radio_glitch": radio_glitch > 0.0,
 		"fare": meter.fare, "meter_running": meter.running, "cb_flash": cb_flash,
 		"has_target": has_target, "gps_angle": gps_angle, "lateral_accel": _lateral_accel,
@@ -217,7 +222,7 @@ func _process(delta: float) -> void:
 	if mirror_camera:
 		mirror_camera.global_transform = _mirror_anchor.global_transform
 
-## Ouvre (true) ou ferme une portière passager : "FR", "RL" ou "RR".
+## Ouvre (true) ou ferme une portière passager ("FR", "RL", "RR"), le capot ("HOOD") ou le coffre ("TRUNK").
 func set_door_target(door_name: String, open: bool) -> void:
 	if open and not door_targets[door_name] and _door_t[door_name] <= 0.0:
 		door_sound.emit("open")
@@ -314,7 +319,8 @@ func _build_snow_cover() -> void:
 	m.set_shader_parameter("pivot_a", Vector2((-0.7 + 0.83) / 1.66, 0.5 + 0.2425 / 0.8))
 	m.set_shader_parameter("pivot_b", Vector2((0.05 + 0.83) / 1.66, 0.5 + 0.2425 / 0.8))
 	# capot
-	_snow_overlay("hood", Vector3(0, 0.852, -1.55), Vector3(-94.7, 0, 0), Vector2(1.5, 1.25), 0.04)
+	var hood := _snow_overlay("hood", Vector3(0, 0.852, -1.55), Vector3(-94.7, 0, 0), Vector2(1.5, 1.25), 0.04)
+	hood.reparent(cabin.lids["HOOD"], true)       # la neige se lève avec le capot
 	# vitres latérales avant et arrière
 	# vitres latérales : dans l'épaisseur du cadre (x = ±0,859), les bords restent cachés
 	# chaque vitre est sur sa portière : la neige s'ouvre avec elle
@@ -326,6 +332,25 @@ func _build_snow_cover() -> void:
 		ov.reparent(cabin.doors[door_name], true)
 	# lunette arrière (visible dans le rétroviseur)
 	_snow_overlay("rear", Vector3(0, 1.18, 1.45), Vector3(-25, 0, 0), Vector2(1.5, 0.62), 0.05)
+
+## Givre du pare-brise : entre la vitre et la neige, fond devant les bouches de dégivrage.
+func _build_frost() -> void:
+	_frost_mat = ShaderMaterial.new()
+	_frost_mat.shader = FrostShader
+	_frost_mat.set_shader_parameter("noise_tex", _noise_tex)
+	_frost_mat.set_shader_parameter("surface_size", Vector2(1.66, 0.8))
+	_frost_mat.set_shader_parameter("ice", climate.ice)
+	var q := QuadMesh.new()
+	q.size = Vector2(1.66, 0.8)
+	var mi := MeshInstance3D.new()
+	mi.name = "Frost"
+	mi.mesh = q
+	mi.material_override = _frost_mat
+	mi.position = Vector3(0, 1.17, -0.6)
+	mi.rotation_degrees = Vector3(30, 0, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.translate_object_local(Vector3(0, 0, -0.007))
 
 func _snow_overlay(surface: String, pos: Vector3, rot: Vector3, size: Vector2, self_lit: float) -> MeshInstance3D:
 	var mat := ShaderMaterial.new()

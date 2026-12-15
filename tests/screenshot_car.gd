@@ -10,6 +10,7 @@ func _initialize() -> void:
 	if args.size() > 0:
 		out_dir = args[0]
 	main = load("res://scenes/main.tscn").instantiate()
+	main.cold_start = false            # sinon : moteur coupé et pare-brise gelé au départ
 	root.add_child(main)
 
 func _view(yaw: float, pitch: float, fov := 72.0) -> void:

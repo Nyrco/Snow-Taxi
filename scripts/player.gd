@@ -44,6 +44,8 @@ var _seq_len := 0.0
 var _seq_done: Callable
 var _car: Node3D
 var _shape: CollisionShape3D
+var held: Node3D = null            # objet porté à deux mains (carry_item.gd), ou null
+const CARRY_POS := Vector3(0.0, -0.4, -0.72)   # devant soi, à hauteur de ceinture (repère caméra)
 
 func _ready() -> void:
 	var cs := CollisionShape3D.new()
@@ -247,6 +249,28 @@ func _update_hands() -> void:
 			var b := Basis.looking_at(d.normalized(), Vector3.UP if absf(d.normalized().y) < 0.95 else Vector3.FORWARD)
 			sleeve.global_transform = Transform3D(b.scaled(Vector3(1, 1, d.length())), (shoulder + wrist) * 0.5)
 			sleeve.visible = true
+
+## Porter un objet à deux mains : il suit le regard, les mains sur ses flancs.
+func carry(item: Node3D) -> void:
+	held = item
+	item.reparent(camera, false)
+	item.transform = Transform3D(Basis.from_euler(Vector3(0.12, 0, 0)), CARRY_POS - Vector3(0, item.size.y * 0.5, 0))
+	_hand(hand_r, item.grip_r, 1.0)
+	_hand(hand_l, item.grip_l, 1.0)
+
+## Lâcher l'objet porté (l'appelant le pose ailleurs) ; renvoie l'objet.
+func release() -> Node3D:
+	var item := held
+	held = null
+	for h in [hand_r, hand_l]:
+		_hand_t[h] = 0.0
+		_hand_grip.erase(h)
+	return item
+
+## Où poser un objet au sol : un pas devant soi.
+func drop_point() -> Vector3:
+	var fwd := -global_transform.basis.z
+	return global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 0.7
 
 func _hand(h: Node3D, grip: Marker3D, t: float) -> void:
 	_hand_grip[h] = grip
