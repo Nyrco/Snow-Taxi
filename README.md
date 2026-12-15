@@ -8,6 +8,8 @@ Jeu semi-horreur en 3D low poly (Godot 4.3). Vous êtes chauffeur de taxi dans u
 3. F5 pour jouer.
 
 ## Jouer dans le navigateur (téléphone ou ordinateur)
+**En ligne : https://nyrco.github.io/Snow-Taxi/** (branche `gh-pages`).
+
 Le jeu s'exporte pour le web (rendu Compatibilité / WebGL 2, sans threads : aucun en-tête serveur spécial requis).
 ```
 godot --headless --path . --export-release "Web" build/web/index.html
