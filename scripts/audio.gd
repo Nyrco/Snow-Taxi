@@ -12,6 +12,7 @@ var engine_on := true
 var wind_strength := 0.3   # 0..1
 var radio_kind := ""       # "", "music", "static"
 var fan_level := 0         # 0..3
+var outside := false       # chauffeur à pied : moteur et radio étouffés, vent plus fort
 
 var _player: AudioStreamPlayer
 var _playback: AudioStreamGeneratorPlayback
@@ -35,6 +36,12 @@ var _sweep_phase := 0.0
 var _beep_phase := 0.0
 var _fan_gain := 0.0
 var _radio_gain := 0.0
+var _out := 0.0
+var _radio_lp := 0.0
+var _step_age := 9.0
+var _step_lp := 0.0
+var _click_age := 9.0
+var _slam_age := 9.0
 
 func _init() -> void:
 	_echo.resize(int(0.33 * RATE))
@@ -49,6 +56,17 @@ func _ready() -> void:
 	add_child(_player)
 	_player.play()
 	_playback = _player.get_stream_playback()
+
+## Pas dans la neige : crissement court.
+func footstep() -> void:
+	_step_age = 0.0
+
+## Portière : "open" (déclic de la serrure) ou "slam" (claquement sourd).
+func door(kind: String) -> void:
+	if kind == "slam":
+		_slam_age = 0.0
+	else:
+		_click_age = 0.0
 
 func radio_burst(duration := 1.2) -> void:
 	_static = maxf(_static, duration)
@@ -67,6 +85,7 @@ func next_sample() -> float:
 	var dt := 1.0 / RATE
 	_t += dt
 	var n := randf_range(-1.0, 1.0)
+	_out += ((1.0 if outside else 0.0) - _out) * 0.0004
 	# moteur
 	_phase = fmod(_phase + (32.0 + absf(speed) * 3.5) * dt, 1.0)
 	var engine := 0.0
@@ -79,7 +98,7 @@ func next_sample() -> float:
 	# ventilation : souffle doux
 	_fan_gain += (fan_level * 0.035 - _fan_gain) * 0.0005
 	_fan = _fan * 0.85 + n * 0.15
-	var s := engine + wind + _fan * _fan_gain * 2.8
+	var s := engine * lerpf(1.0, 0.5, _out) + wind * (1.0 + 0.35 * _out) + _fan * _fan_gain * 2.8 * (1.0 - _out)
 	# autoradio
 	var music_on := radio_kind == "music"
 	var lost_on := radio_kind == "static"
@@ -110,7 +129,24 @@ func next_sample() -> float:
 			if fmod(_t, 4.3) < 0.6 and fmod(_t * 6.0, 1.0) < 0.5:   # bips lointains
 				_beep_phase = fmod(_beep_phase + 880.0 * dt, 1.0)
 				r += sin(TAU * _beep_phase) * 0.015
-		s += r * _radio_gain
+		# dehors, l'autoradio s'entend à travers la carrosserie : plus faible et plus sourd
+		_radio_lp += (r - _radio_lp) * lerpf(1.0, 0.12, _out)
+		s += _radio_lp * _radio_gain * lerpf(1.0, 0.35, _out)
+	# pas dans la neige
+	if _step_age < 0.2:
+		_step_age += dt
+		var crunch := n * exp(-_step_age * 22.0)
+		if randf() < 0.06:
+			crunch += randf_range(-1.0, 1.0) * exp(-_step_age * 12.0)
+		_step_lp += (crunch - _step_lp) * 0.35
+		s += _step_lp * 1.4
+	# portière
+	if _click_age < 0.08:
+		_click_age += dt
+		s += (n * 0.5 + (0.4 if fmod(_click_age * 900.0, 1.0) < 0.5 else -0.4)) * exp(-_click_age * 70.0) * 0.35
+	if _slam_age < 0.5:
+		_slam_age += dt
+		s += sin(TAU * 62.0 * _slam_age) * exp(-_slam_age * 11.0) * 0.55 + n * exp(-_slam_age * 45.0) * 0.3
 	# CB du central
 	if _static > 0.0:
 		s += n * 0.12 * minf(_static, 1.0) * (0.6 + 0.4 * sin(_t * 60.0))

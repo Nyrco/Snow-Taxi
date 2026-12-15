@@ -10,6 +10,7 @@ const Weather = preload("res://scripts/weather.gd")
 const CarRadio = preload("res://scripts/car_radio.gd")
 const Climate = preload("res://scripts/climate.gd")
 const Taximeter = preload("res://scripts/taximeter.gd")
+const DoorRules = preload("res://scripts/door_rules.gd")
 
 var failures := 0
 
@@ -36,6 +37,8 @@ func _init() -> void:
 	test_climate()
 	test_heater_melts_windshield()
 	test_taximeter()
+	test_driver_outside_blocks_rides()
+	test_door_rules()
 	if failures == 0:
 		print("ALL TESTS PASSED")
 	else:
@@ -277,3 +280,27 @@ func test_taximeter() -> void:
 	check(is_equal_approx(m.fare, total) and not m.running, "arrêté : le montant reste affiché")
 	m.start()
 	check(is_equal_approx(m.fare, Taximeter.BASE_FARE), "nouvelle course : remise à zéro")
+
+func test_driver_outside_blocks_rides() -> void:
+	print("courses : le chauffeur doit être au volant")
+	var r := _make_rm()
+	var rm = r[0]
+	var addrs: Dictionary = r[1]
+	rm.start()
+	rm.update_logic(Vector3(999, 0, 999), 0.0, 5.0)
+	rm.update_logic(addrs["P0"], 0.0, 0.1, false)
+	check(rm.state == RideManager.State.TO_PICKUP, "taxi garé devant le client, chauffeur dehors : personne ne monte")
+	rm.update_logic(addrs["P0"], 0.0, 0.1, true)
+	check(rm.state == RideManager.State.BOARDING, "chauffeur remonté : le client monte")
+
+func test_door_rules() -> void:
+	print("portière : monter / descendre")
+	var car := Transform3D(Basis(Vector3.UP, 0.7), Vector3(10, 0, -4))
+	var spot: Vector3 = car * DoorRules.OUTSIDE_SPOT
+	check(DoorRules.can_enter(car, spot, 0.0), "devant la portière, taxi arrêté : on peut monter")
+	check(DoorRules.can_enter(car, spot + car.basis.z * 0.8, 0.0), "un peu en arrière de la portière : ça marche encore")
+	check(not DoorRules.can_enter(car, car * Vector3(1.6, 0, 0), 0.0), "côté passager : non")
+	check(not DoorRules.can_enter(car, spot + Vector3(5, 0, 5), 0.0), "trop loin : non")
+	check(not DoorRules.can_enter(car, spot, 4.0), "taxi qui roule : non")
+	check(DoorRules.can_exit(0.3), "à l'arrêt : on peut descendre")
+	check(not DoorRules.can_exit(3.0), "en roulant : non")

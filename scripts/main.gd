@@ -11,6 +11,8 @@ const Figure = preload("res://scripts/passenger_figure.gd")
 const Hud = preload("res://scripts/hud.gd")
 const AudioScript = preload("res://scripts/audio.gd")
 const Weather = preload("res://scripts/weather.gd")
+const PlayerScript = preload("res://scripts/player.gd")
+const DoorRules = preload("res://scripts/door_rules.gd")
 
 const SNOW_FALL_SPEED := 2.4   # m/s, vitesse de chute moyenne des flocons
 
@@ -19,6 +21,7 @@ const FLICKER_RADIUS := 60.0
 var city
 var rm
 var car: CharacterBody3D
+var player: CharacterBody3D
 var hud: CanvasLayer
 var audio: Node
 var snow: GPUParticles3D
@@ -29,6 +32,7 @@ var seated_figure: Node3D
 var _started := false
 var _flickering := {}        # SpotLight3D -> temps restant
 var _base_energy := {}
+var _stopped_for := 0.0
 
 func _ready() -> void:
 	InputSetup.setup()
@@ -45,6 +49,15 @@ func _ready() -> void:
 	car.global_position = depot + Vector3(-8, 0.1, 0)
 	car.rotation.y = -PI / 2.0
 	car.bumped.connect(func(_s): audio.radio_burst(0.15))
+
+	player = CharacterBody3D.new()
+	player.set_script(PlayerScript)
+	add_child(player)
+	player.global_position = car.global_position + Vector3(0, 0, 3)
+	player.sit_in(car)
+	player.step.connect(func(): audio.footstep())
+	player.door_sound.connect(func(kind): audio.door(kind))
+	player.exited_car.connect(func(): hud.set_hint(""))
 
 	_build_beacon()
 	hud = CanvasLayer.new()
@@ -73,6 +86,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("interact"):
+		_toggle_car()
+	elif not car.driver_inside or player.busy:
+		return          # à pied : pas de commandes du taxi
 	elif event.is_action_pressed("engine"):
 		car.engine_on = not car.engine_on
 		audio.radio_burst(0.1)
@@ -95,13 +112,15 @@ func _process(delta: float) -> void:
 	_update_snowfall()
 	audio.speed = car.forward_speed
 	audio.engine_on = car.engine_on
+	audio.outside = not car.driver_inside
 	audio.radio_kind = car.radio.kind() if car.engine_on else ""
 	audio.fan_level = car.climate.effective_level(car.engine_on)
 	audio.wind_strength = weather.strength01()
 	_update_flicker(delta)
 	if not _started:
 		return
-	rm.update_logic(car.global_position, car.forward_speed, delta)
+	rm.update_logic(car.global_position, car.forward_speed, delta, car.driver_inside and not player.busy)
+	_stopped_for = _stopped_for + delta if absf(car.forward_speed) < 0.3 and car.driver_inside else 0.0
 	_update_objective()
 	beacon.rotation.y += delta * 0.5
 
@@ -120,19 +139,31 @@ func _update_objective() -> void:
 		S.NIGHT_OVER: text = ""
 	hud.set_objective(text)
 	var near: bool = dist < 25.0 and (rm.state == S.TO_PICKUP or rm.state == S.TO_DROPOFF or rm.state == S.RETURN_DEPOT)
-	if not car.engine_on:
-		hud.set_hint("Moteur coupé — E / Y pour démarrer")
+	if player.busy:
+		hud.set_hint("")
+	elif not car.driver_inside:
+		if DoorRules.can_enter(car.global_transform, player.global_position, car.forward_speed):
+			hud.set_hint("F / B : monter dans le taxi")
+		else:
+			hud.set_hint("")
+	elif not car.engine_on:
+		hud.set_hint("Moteur coupé — E / Y pour démarrer  ·  F / B : descendre")
 	elif car.climate.mist > 0.45 and car.climate.level == 0:
 		hud.set_hint("Buée — H / croix ↓ : chauffage")
 	else:
-		hud.set_hint("Arrêtez-vous ici" if near else "")
+		hud.set_hint("Arrêtez-vous ici" if near else ("F / B : descendre" if _stopped_for > 3.0 else ""))
 
 ## Les flocons suivent le taxi et penchent avec le vent (rafales = neige en biais).
 func _update_snowfall() -> void:
 	var w: Vector3 = weather.wind
 	var fwd: Vector3 = -car.global_transform.basis.z
-	snow.global_position = car.global_position + fwd * (8.0 + maxf(car.forward_speed, 0.0) * 0.8) \
-		+ Vector3(0, 8, 0) - w * 1.5
+	if car.driver_inside:
+		snow.global_position = car.global_position + fwd * (8.0 + maxf(car.forward_speed, 0.0) * 0.8) \
+			+ Vector3(0, 8, 0) - w * 1.5
+	else:   # à pied : la neige tombe autour du chauffeur
+		var look: Vector3 = -player.camera.global_transform.basis.z
+		snow.global_position = player.global_position + Vector3(look.x, 0, look.z).normalized() * 6.0 \
+			+ Vector3(0, 8, 0) - w * 1.5
 	var pm := snow.process_material as ParticleProcessMaterial
 	pm.direction = Vector3(w.x / SNOW_FALL_SPEED, -1.0, w.z / SNOW_FALL_SPEED).normalized()
 	var k := sqrt(1.0 + pow(w.length() / SNOW_FALL_SPEED, 2.0))
@@ -206,20 +237,37 @@ func _on_event(name: String) -> void:
 			hud.set_hint("")
 			hud.show_end(rm.rides_done)
 
+## Monter / descendre du taxi (F ou B), seulement à l'arrêt.
+func _toggle_car() -> void:
+	if player.busy:
+		return
+	if car.driver_inside:
+		if DoorRules.can_exit(car.forward_speed):
+			if player.exit_blocked(car):
+				hud.say("", "Pas la place d'ouvrir la portière.", false)
+			else:
+				player.exit_car(car)
+	elif DoorRules.can_enter(car.global_transform, player.global_position, car.forward_speed):
+		player.enter_car(car)
+
+## Où se trouve le regard du joueur (au volant ou à pied).
+func viewpoint() -> Vector3:
+	return car.global_position if car.driver_inside else player.global_position
+
 func _clear(n: Node) -> void:
 	if is_instance_valid(n):
 		n.queue_free()
 
 func _flicker_near(duration: float) -> void:
 	for l in city.lamps:
-		if l.global_position.distance_to(car.global_position) < FLICKER_RADIUS:
+		if l.global_position.distance_to(viewpoint()) < FLICKER_RADIUS:
 			_flickering[l] = duration + randf() * 0.6
 
 func _update_flicker(delta: float) -> void:
 	# de temps en temps, un lampadaire grésille tout seul
 	if randf() < delta * 0.4 and city.lamps.size() > 0:
 		var l: SpotLight3D = city.lamps[randi() % city.lamps.size()]
-		if l.global_position.distance_to(car.global_position) < 90.0:
+		if l.global_position.distance_to(viewpoint()) < 90.0:
 			_flickering[l] = randf_range(0.3, 1.2)
 	for l in _flickering.keys():
 		_flickering[l] -= delta

@@ -46,8 +46,9 @@ func start() -> void:
 func is_carrying() -> bool:
 	return state == State.TO_DROPOFF or state == State.BOARDING or state == State.ALIGHTING
 
-func update_logic(car_pos: Vector3, speed: float, delta: float) -> void:
-	var stopped_here := _flat_dist(car_pos, target_pos) < STOP_RADIUS and absf(speed) < STOP_SPEED
+## driver_in : le chauffeur est au volant (à pied, le taxi ne « s'arrête » pour personne).
+func update_logic(car_pos: Vector3, speed: float, delta: float, driver_in := true) -> void:
+	var stopped_here := driver_in and _flat_dist(car_pos, target_pos) < STOP_RADIUS and absf(speed) < STOP_SPEED
 	match state:
 		State.DISPATCH:
 			_timer -= delta

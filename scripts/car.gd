@@ -31,6 +31,7 @@ var engine_on := true:
 		for l in _headlights:
 			l.visible = v
 var wipers_on := false
+var driver_inside := true        # faux quand le chauffeur est descendu (ou en train de monter / descendre)
 var wind := Vector3.ZERO          # vent (repère monde), fourni par main
 var cover = SnowCover.new()
 var radio = CarRadio.new()
@@ -98,13 +99,17 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	var throttle := 0.0 if not engine_on else maxf(Input.get_action_strength("accelerate_pad"), 1.0 if Input.is_action_pressed("accelerate_key") else 0.0)
-	throttle_input = throttle
 	brake_input = Input.get_action_strength("brake_pad")
 	if Input.is_action_pressed("brake_key"):
 		brake_input = maxf(brake_input, KEY_BRAKE)
 	if Input.is_action_pressed("hard_brake"):
 		brake_input = 1.0
 	var steer_in := Input.get_axis("steer_left", "steer_right")
+	if not driver_inside:            # personne au volant : roues droites (frein à main plus bas)
+		throttle = 0.0
+		brake_input = 0.0
+		steer_in = 0.0
+	throttle_input = throttle
 	_steer = move_toward(_steer, steer_in, delta * 4.0)
 
 	var fwd := -global_transform.basis.z
@@ -134,6 +139,8 @@ func _physics_process(delta: float) -> void:
 			f = maxf(-MAX_REVERSE, f - brake_input * REVERSE_ACCEL * delta)
 	f -= f * DRAG * delta
 	f = move_toward(f, 0.0, ROLLING * delta)
+	if not driver_inside:            # frein à main : le taxi ne bouge plus
+		f = move_toward(f, 0.0, BRAKE * delta)
 	lateral = CarPhysics.lateral_after(lateral, grip, delta)
 	if sliding:
 		lateral = lateral.move_toward(Vector3.ZERO, BRAKE * 0.4 * delta)
@@ -152,13 +159,15 @@ func _physics_process(delta: float) -> void:
 # ---------------------------------------------------------------- caméra & habitacle
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and driver_inside:
 		_look_yaw -= event.relative.x * 0.0025
 		_look_pitch -= event.relative.y * 0.0025
 
 func _process(delta: float) -> void:
 	_time += delta
 	var stick := Vector2(Input.get_axis("look_left", "look_right"), Input.get_axis("look_up", "look_down"))
+	if not driver_inside:
+		stick = Vector2.ZERO
 	if stick.length() > 0.1:
 		_look_yaw -= stick.x * 2.5 * delta
 		_look_pitch -= stick.y * 2.0 * delta
@@ -275,7 +284,11 @@ func _build_snow_cover() -> void:
 	_snow_overlay("hood", Vector3(0, 0.868, -1.55), Vector3(-94, 0, 0), Vector2(1.72, 1.25), 0.04)
 	# vitres latérales avant et arrière
 	for side in [["left", -0.87], ["right", 0.87]]:
-		_snow_overlay(side[0], Vector3(side[1], 1.19, -0.03), Vector3(0, 90, 0), Vector2(0.9, 0.6), 0.05)
+		var front := _snow_overlay(side[0], Vector3(side[1], 1.19, -0.03), Vector3(0, 90, 0), Vector2(0.9, 0.6), 0.05)
+		if side[0] == "left":          # vitre de la portière conducteur : elle s'ouvre avec la portière
+			remove_child(front)
+			cabin.door.add_child(front)
+			front.position -= cabin.door.position
 		_snow_overlay(side[0], Vector3(side[1], 1.19, 0.9), Vector3(0, 90, 0), Vector2(0.85, 0.6), 0.05)
 	# lunette arrière (visible dans le rétroviseur)
 	_snow_overlay("rear", Vector3(0, 1.18, 1.45), Vector3(-25, 0, 0), Vector2(1.66, 0.72), 0.05)

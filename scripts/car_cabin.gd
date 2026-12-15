@@ -4,6 +4,7 @@ extends RefCounted
 ## Repère voiture : avant = -Z, conducteur à gauche (x = -0.38), yeux à (−0.38, 1.18, 0.15).
 
 const MistShader = preload("res://shaders/mist.gdshader")
+const DoorRules = preload("res://scripts/door_rules.gd")
 
 var wheel: Node3D
 var wipers: Array[Node3D] = []
@@ -26,6 +27,13 @@ var freshener: Node3D
 var dash_light: OmniLight3D
 var panel_lights: Array[OmniLight3D] = []   # rétroéclairage, allumé moteur en marche
 var mist_mats: Array[ShaderMaterial] = []
+# portière conducteur (pivote sur sa charnière avant) et prises pour les mains
+var door: Node3D
+var door_handle_out: Marker3D    # poignée extérieure
+var door_handle_in: Marker3D     # poignée intérieure
+var door_pull: Marker3D          # tirette de l'accoudoir (pour refermer de l'intérieur)
+var door_edge: Marker3D          # haut de la portière, côté arrière (pour la pousser de l'extérieur)
+var dome_light: OmniLight3D
 
 var _mats := {}
 var _backlit_labels: Array[Label3D] = []
@@ -134,8 +142,10 @@ func _build_body(car: Node3D) -> void:
 	part(car, Vector3(0, 0.24, 0), Vector3(1.8, 0.16, 4.4), dark)                        # soubassement
 	part(car, Vector3(0, 0.56, -1.56), Vector3(1.8, 0.52, 1.3), yellow)                  # compartiment moteur
 	part(car, Vector3(0, 0.58, 1.83), Vector3(1.8, 0.56, 0.75), yellow)                  # coffre
-	for sx in [-1.0, 1.0]:
-		part(car, Vector3(sx * 0.89, 0.58, 0.15), Vector3(0.04, 0.52, 2.65), yellow)      # flancs (portes)
+	part(car, Vector3(0.89, 0.58, 0.15), Vector3(0.04, 0.52, 2.65), yellow)            # flanc droit
+	part(car, Vector3(-0.89, 0.58, -0.705), Vector3(0.04, 0.52, 0.41), yellow)          # flanc gauche, devant la portière
+	part(car, Vector3(-0.89, 0.58, 0.9475), Vector3(0.04, 0.52, 1.055), yellow)         # flanc gauche, portière arrière
+	_build_driver_door(car, yellow, chrome)
 	# capot creusé entre deux ailes, bossage central
 	part(car, Vector3(0, 0.83, -1.55), Vector3(1.4, 0.07, 1.3), yellow, Vector3(-4, 0, 0))
 	for x in [-0.79, 0.79]:
@@ -169,6 +179,44 @@ func _build_body(car: Node3D) -> void:
 	glass.roughness = 0.05
 	glass.metallic_specular = 0.8
 	part(car, Vector3(0, 1.17, -0.6), Vector3(1.66, 0.8, 0.01), glass, Vector3(30, 0, 0))
+
+## Portière conducteur : tout ce qui est dessus est enfant du pivot « door ».
+func _build_driver_door(car: Node3D, yellow: Material, chrome: Material) -> void:
+	door = node(car, DoorRules.HINGE)
+	var h := DoorRules.HINGE
+	var panel := mat("door_panel", Color(0.1, 0.09, 0.085))
+	var insert := mat("door_insert", Color(0.18, 0.12, 0.09))
+	part(door, Vector3(-0.89, 0.58, -0.04) - h, Vector3(0.04, 0.52, 0.92), yellow)         # tôle
+	part(door, Vector3(-0.915, 0.86, 0.3) - h, Vector3(0.02, 0.03, 0.12), chrome)          # poignée extérieure
+	part(door, Vector3(-0.905, 0.86, 0.3) - h, Vector3(0.012, 0.045, 0.14), mat("dark", Color(0.05, 0.05, 0.06)))
+	part(door, Vector3(-0.865, 0.62, -0.05) - h, Vector3(0.04, 0.44, 0.9), panel)           # contre-porte
+	part(door, Vector3(-0.845, 0.66, -0.05) - h, Vector3(0.01, 0.2, 0.7), insert)
+	part(door, Vector3(-0.82, 0.76, 0.0) - h, Vector3(0.07, 0.035, 0.42), panel)            # accoudoir
+	part(door, Vector3(-0.838, 0.85, -0.35) - h, Vector3(0.012, 0.03, 0.09), chrome)        # poignée intérieure
+	var crank := disc(door, Vector3(-0.84, 0.66, -0.25) - h, 0.02, 0.01, chrome, 8)       # lève-vitre
+	crank.rotation_degrees = Vector3(0, 0, 90)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.6, 0.7, 0.8, 0.05)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.05
+	part(door, Vector3(-0.875, 1.19, -0.03) - h, Vector3(0.006, 0.6, 0.9), glass)
+	# prises pour les mains (orientation = main : doigts vers -Z, dos de la main vers +Y)
+	door_handle_out = _grip(Vector3(-0.955, 0.84, 0.3) - h, Basis(Vector3(0, 0, -1), Vector3(0, -1, 0), Vector3(-1, 0, 0)))   # paume vers le haut, doigts dans la poignée
+	door_handle_in = _grip(Vector3(-0.8, 0.84, -0.35) - h, Basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Vector3(1, 0, 0)))
+	door_pull = _grip(Vector3(-0.79, 0.8, 0.0) - h, Basis(Vector3(0, 0, 1), Vector3(0, -1, 0), Vector3(1, 0, 0)))
+	door_edge = _grip(Vector3(-0.88, 0.92, 0.33) - h, Basis(Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0)))          # paume sur le rebord
+
+func _grip(pos: Vector3, b: Basis) -> Marker3D:
+	var m := Marker3D.new()
+	m.position = pos
+	m.basis = b
+	door.add_child(m)
+	return m
+
+## Ouverture de la portière, 0 (fermée) à 1 (grande ouverte, 70°). Le plafonnier s'allume.
+func set_door_open(t: float) -> void:
+	door.rotation.y = -deg_to_rad(70.0) * clampf(t, 0.0, 1.0)
+	dome_light.light_energy = lerpf(0.18, 0.9, clampf(t * 3.0, 0.0, 1.0))
 
 func _build_dashboard(car: Node3D) -> void:
 	var dash := mat("dash", Color(0.11, 0.105, 0.1))
@@ -446,6 +494,8 @@ func _build_doors_and_roof(car: Node3D) -> void:
 	var chrome := mat("chrome", Color(0.7, 0.72, 0.75), 0.0, false, 1.0, 0.25)
 	for sx in [-1.0, 1.0]:
 		for z in [-0.05, 0.9]:
+			if sx < 0.0 and z < 0.0:
+				continue          # contre-porte conducteur : sur la portière mobile
 			part(car, Vector3(sx * 0.865, 0.62, z), Vector3(0.04, 0.44, 0.9), panel)
 			part(car, Vector3(sx * 0.845, 0.66, z), Vector3(0.01, 0.2, 0.7), insert)
 			part(car, Vector3(sx * 0.82, 0.76, z + 0.05), Vector3(0.07, 0.035, 0.42), panel)       # accoudoir
@@ -456,7 +506,8 @@ func _build_doors_and_roof(car: Node3D) -> void:
 	for x in [-0.38, 0.38]:
 		part(car, Vector3(x, 1.475, -0.36), Vector3(0.36, 0.022, 0.16), mat("visor", Color(0.2, 0.19, 0.18)), Vector3(8, 0, 0))
 	part(car, Vector3(0, 1.495, 0.25), Vector3(0.18, 0.015, 0.09), mat("dome_lens", Color(1.0, 0.9, 0.7), 0.6))
-	var dome := OmniLight3D.new()     # plafonnier, juste assez pour deviner le passager
+	var dome := OmniLight3D.new()     # plafonnier : veilleuse, plein feu portière ouverte
+	dome_light = dome
 	dome.position = Vector3(0.1, 1.45, 0.7)
 	dome.light_color = Color(1.0, 0.8, 0.6)
 	dome.light_energy = 0.18
@@ -477,7 +528,10 @@ func _build_wipers(car: Node3D) -> void:
 func build_mist(car: Node3D, noise_tex: Texture2D) -> void:
 	_mist_quad(car, Vector3(0, 1.17, -0.6), Vector3(30, 0, 0), Vector2(1.64, 0.78), noise_tex, Vector3(0, 0, 0.014))
 	for sx in [-1.0, 1.0]:
-		_mist_quad(car, Vector3(sx * 0.855, 1.19, -0.03), Vector3(0, 90, 0), Vector2(0.9, 0.6), noise_tex, Vector3.ZERO)
+		if sx < 0.0:
+			_mist_quad(door, Vector3(sx * 0.855, 1.19, -0.03) - DoorRules.HINGE, Vector3(0, 90, 0), Vector2(0.9, 0.6), noise_tex, Vector3.ZERO)
+		else:
+			_mist_quad(car, Vector3(sx * 0.855, 1.19, -0.03), Vector3(0, 90, 0), Vector2(0.9, 0.6), noise_tex, Vector3.ZERO)
 		_mist_quad(car, Vector3(sx * 0.855, 1.19, 0.9), Vector3(0, 90, 0), Vector2(0.85, 0.6), noise_tex, Vector3.ZERO)
 
 func _mist_quad(car: Node3D, pos: Vector3, rot: Vector3, size: Vector2, noise_tex: Texture2D, inward: Vector3) -> void:

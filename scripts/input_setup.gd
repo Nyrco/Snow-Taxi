@@ -19,6 +19,13 @@ static func setup() -> void:
 	_add("wipers", [_key(KEY_R), _button(JOY_BUTTON_X)])
 	_add("radio", [_key(KEY_T), _button(JOY_BUTTON_DPAD_UP)])
 	_add("heater", [_key(KEY_H), _button(JOY_BUTTON_DPAD_DOWN)])
+	# à pied (touches physiques : ZQSD en AZERTY = WASD en QWERTY)
+	_add("move_forward", [_key(KEY_W), _key(KEY_UP), _axis(JOY_AXIS_LEFT_Y, -1.0)])
+	_add("move_back", [_key(KEY_S), _key(KEY_DOWN), _axis(JOY_AXIS_LEFT_Y, 1.0)])
+	_add("move_left", [_key(KEY_A), _key(KEY_LEFT), _axis(JOY_AXIS_LEFT_X, -1.0)])
+	_add("move_right", [_key(KEY_D), _key(KEY_RIGHT), _axis(JOY_AXIS_LEFT_X, 1.0)])
+	_add("sprint", [_key(KEY_SHIFT), _button(JOY_BUTTON_LEFT_STICK)])
+	_add("interact", [_key(KEY_F), _button(JOY_BUTTON_B)])
 	_add("restart", [_key(KEY_ENTER), _button(JOY_BUTTON_START)])
 	_add("release_mouse", [_key(KEY_ESCAPE)])
 
