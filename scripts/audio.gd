@@ -1,6 +1,7 @@
 extends Node
 ## Sons générés : vent, moteur, ventilation, autoradio (musique / parasites), CB. Aucun fichier audio.
 
+const WebAudio = preload("res://scripts/web_audio.gd")
 const RATE := 22050.0
 # Radio Nocturne : la mineur — fa — do — sol, arpèges lents
 const CHORDS := [[220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [130.81, 164.81, 196.0], [196.0, 246.94, 293.66]]
@@ -42,11 +43,17 @@ var _step_age := 9.0
 var _step_lp := 0.0
 var _click_age := 9.0
 var _slam_age := 9.0
+var _web := false           # navigateur : le synthé tourne dans un AudioWorklet (web_audio.gd)
+var _web_t := 0.0
 
 func _init() -> void:
 	_echo.resize(int(0.33 * RATE))
 
 func _ready() -> void:
+	if OS.has_feature("web"):
+		_web = true
+		WebAudio.start()
+		return
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = RATE
 	gen.buffer_length = 0.15
@@ -61,6 +68,8 @@ func _ready() -> void:
 ## Pas dans la neige : crissement court.
 func footstep() -> void:
 	_step_age = 0.0
+	if _web:
+		WebAudio.event("step")
 
 ## Portière : "open" (déclic de la serrure) ou "slam" (claquement sourd).
 func door(kind: String) -> void:
@@ -68,11 +77,21 @@ func door(kind: String) -> void:
 		_slam_age = 0.0
 	else:
 		_click_age = 0.0
+	if _web:
+		WebAudio.event("slam" if kind == "slam" else "open")
 
 func radio_burst(duration := 1.2) -> void:
 	_static = maxf(_static, duration)
+	if _web:
+		WebAudio.event("burst", duration)
 
 func _process(delta: float) -> void:
+	if _web:
+		_web_t -= delta
+		if _web_t <= 0.0:          # l'état du jeu, ~20 fois par seconde (le worklet lisse lui-même)
+			_web_t = 0.05
+			WebAudio.params(speed, engine_on, wind_strength, radio_kind, fan_level, outside)
+		return
 	if _playback == null:
 		return
 	_static = maxf(0.0, _static - delta)

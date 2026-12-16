@@ -1,6 +1,7 @@
 extends CharacterBody3D
 ## Le taxi : conduite arcade adhérente, vue intérieure uniquement, rétroviseur réel.
 
+const Atmosphere = preload("res://scripts/atmosphere.gd")
 const CarPhysics = preload("res://scripts/car_physics.gd")
 const SnowCover = preload("res://scripts/snow_cover.gd")
 const SnowShader = preload("res://shaders/snow_cover.gdshader")
@@ -268,7 +269,7 @@ func _build_lights() -> void:
 		l.light_energy = 5.0
 		l.spot_range = 26.0
 		l.spot_angle = 26.0
-		l.shadow_enabled = true
+		l.shadow_enabled = not Atmosphere.lite()   # navigateur / téléphone : pas d'ombres de phares (coûteuses, saccades)
 		l.light_volumetric_fog_energy = 1.5
 		add_child(l)
 		_headlights.append(l)

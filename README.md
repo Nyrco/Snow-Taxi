@@ -33,7 +33,10 @@ Sur téléphone (tenir l'appareil à l'horizontale), des **commandes tactiles** 
 Le jeu est aussi installable (Chrome : menu ⋮ → *Ajouter à l'écran d'accueil* / *Installer l'appli*) :
 lancé depuis l'icône, il s'ouvre directement en plein écran et à l'horizontale.
 
-Version navigateur allégée : pas de brouillard volumétrique, neige moins dense, objets de la ville fusionnés
+Dans le navigateur, le son (même synthé que `scripts/audio.gd`) tourne dans un AudioWorklet
+(`scripts/web_audio.gd`) : il ne se coupe plus quand une image prend du retard.
+
+Version navigateur allégée : pas de brouillard volumétrique, phares sans ombres, neige moins dense, objets de la ville fusionnés
 (`scripts/mesh_batcher.gd`) et dessinés jusqu'à 80 m. `project.godot` désactive aussi le découpage du culling
 en tâches sur le web (`threaded_cull_minimum_instances.web`) : sans threads, Godot 4.3 n'affichait plus aucun
 objet 3D au-delà d'environ 1000 instances.
