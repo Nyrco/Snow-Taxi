@@ -22,9 +22,11 @@ ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = ARGS[0] if ARGS else "taxi.glb"
 PREVIEW_DIR = ARGS[1] if len(ARGS) > 1 else ""
 
-GROUND = 0.15
+RIDE = 0.07                 # caisse surélevée : les roues descendent de 7 cm sous les passages de roue
+GROUND = 0.15 - RIDE        # le sol, sous les pneus (le jeu remonte la voiture d'autant, voir car.gd)
 WHEEL_R = 0.315
 WHEEL_Y = GROUND + WHEEL_R
+ARCH_Y = 0.15 + WHEEL_R     # centre des passages de roue (inchangé : la carrosserie ne bouge pas)
 WHEEL_Z = 1.4
 TRACK_X = 0.775
 ARCH_R = 0.375
@@ -311,7 +313,7 @@ cabin_cut = cutter(box("CutCabin", (0, 1.2, 0.4), (1.71, 1.6, 2.4), None), "Inte
 boolean(body, cabin_cut)
 for zc in (-WHEEL_Z, WHEEL_Z):                                                     # passages de roue
     for sx in (-1, 1):
-        arch = cylinder_cut("CutArch", (sx * 0.8, WHEEL_Y, zc), ARCH_R, 0.5)
+        arch = cylinder_cut("CutArch", (sx * 0.8, ARCH_Y, zc), ARCH_R, 0.5)
         ARCHES.append(arch)
         boolean(body, arch)
 SEAM = 0.006
@@ -749,7 +751,7 @@ for nm, x, z in (("Wheel_FL", -TRACK_X, -WHEEL_Z), ("Wheel_FR", TRACK_X, -WHEEL_
 
 for zc in (-WHEEL_Z, WHEEL_Z):              # intérieur des passages de roue
     for sx in (-1, 1):
-        lathe("Liner", [(ARCH_R - 0.012, 0.0), (ARCH_R - 0.012, 0.2)], (sx * 0.83, WHEEL_Y, zc), -sx, "Well", 16,
+        lathe("Liner", [(ARCH_R - 0.012, 0.0), (ARCH_R - 0.012, 0.2)], (sx * 0.83, ARCH_Y, zc), -sx, "Well", 16,
               arc=(math.radians(-15), math.radians(195)))
 box("Underbody", (0, SILL + 0.01, 0), (1.5, 0.02, 3.6), "Well")
 

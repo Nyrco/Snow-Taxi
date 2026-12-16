@@ -312,7 +312,7 @@ func _toggle_car() -> void:
 
 ## Quelques affaires laissées derrière le taxi au dépôt : à ranger dans le coffre.
 func _spawn_items() -> void:
-	var ground := car.global_position.y - 0.1
+	var ground: float = car.global_position.y - 0.1 - car.RIDE
 	for e in [["valise", Vector3(-1.7, 0, 3.1), 25.0], ["jerrican", Vector3(-1.1, 0, 3.6), -30.0],
 			["colis", Vector3(-2.3, 0, 3.6), 70.0], ["sel", Vector3(-0.4, 0, 3.9), 5.0]]:
 		var item := Node3D.new()

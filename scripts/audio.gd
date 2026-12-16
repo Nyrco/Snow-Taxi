@@ -43,6 +43,9 @@ var _step_age := 9.0
 var _step_lp := 0.0
 var _click_age := 9.0
 var _slam_age := 9.0
+var _eng_gain := 1.0
+var _eng_lp1 := 0.0
+var _eng_lp2 := 0.0
 var _web := false           # navigateur : le synthé tourne dans un AudioWorklet (web_audio.gd)
 var _web_t := 0.0
 
@@ -106,11 +109,18 @@ func next_sample() -> float:
 	_t += dt
 	var n := randf_range(-1.0, 1.0)
 	_out += ((1.0 if outside else 0.0) - _out) * 0.0004
-	# moteur
-	_phase = fmod(_phase + (32.0 + absf(speed) * 3.5) * dt, 1.0)
+	# moteur : impulsions d'échappement (riches en harmoniques, audibles sur un haut-parleur de téléphone)
+	# + fondamentale grave ; le régime et le filtre montent avec la vitesse
+	var load01 := minf(absf(speed) / 20.0, 1.0)
+	_phase = fmod(_phase + (26.0 + absf(speed) * 2.8) * dt, 1.0)
 	var engine := 0.0
-	if engine_on:
-		engine = (sin(TAU * _phase) + 0.45 * sin(2.0 * TAU * _phase) + 0.2 * sin(3.0 * TAU * _phase)) * 0.06
+	_eng_gain += ((1.0 if engine_on else 0.0) - _eng_gain) * 0.0006
+	if _eng_gain > 0.001:
+		var pulse := exp(-_phase * 7.0) - 0.14 + n * 0.25 * exp(-_phase * 12.0)
+		var a := 1.0 - exp(-TAU * (260.0 + 520.0 * load01) * dt)
+		_eng_lp1 += (pulse - _eng_lp1) * a
+		_eng_lp2 += (_eng_lp1 - _eng_lp2) * a
+		engine = (_eng_lp2 * 0.55 + sin(TAU * _phase) * 0.05) * (0.75 + 0.5 * load01) * _eng_gain
 	# vent
 	_wind = _wind * 0.996 + n * 0.004
 	_wind2 = _wind2 * 0.9 + n * 0.1
@@ -118,7 +128,8 @@ func next_sample() -> float:
 	# ventilation : souffle doux
 	_fan_gain += (fan_level * 0.035 - _fan_gain) * 0.0005
 	_fan = _fan * 0.85 + n * 0.15
-	var s := engine * lerpf(1.0, 0.5, _out) + wind * (1.0 + 0.35 * _out) + _fan * _fan_gain * 2.8 * (1.0 - _out)
+	# taxi fermé : le vent est étouffé ; dehors il domine
+	var s := engine * lerpf(1.0, 0.55, _out) + wind * lerpf(0.45, 1.35, _out) + _fan * _fan_gain * 2.8 * (1.0 - _out)
 	# autoradio
 	var music_on := radio_kind == "music"
 	var lost_on := radio_kind == "static"

@@ -1,6 +1,7 @@
 extends CharacterBody3D
 ## Le taxi : conduite arcade adhérente, vue intérieure uniquement, rétroviseur réel.
 
+const RIDE := 0.07          # caisse surélevée : pneus 7 cm plus bas que les passages de roue (build_taxi.py)
 const Atmosphere = preload("res://scripts/atmosphere.gd")
 const CarPhysics = preload("res://scripts/car_physics.gd")
 const SnowCover = preload("res://scripts/snow_cover.gd")
@@ -82,7 +83,7 @@ func _ready() -> void:
 	var sh := BoxShape3D.new()
 	sh.size = Vector3(1.8, 1.2, 4.4)
 	cs.shape = sh
-	cs.position = Vector3(0, 0.75, 0)
+	cs.position = Vector3(0, 0.75 - RIDE, 0)    # le bas de la caisse de collision = le dessous des pneus
 	add_child(cs)
 	floor_snap_length = 0.5
 	cabin.build(self)

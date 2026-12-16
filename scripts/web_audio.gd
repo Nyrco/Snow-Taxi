@@ -18,7 +18,7 @@ class SnowTaxi extends AudioWorkletProcessor {
     super();
     this.p = {speed: 0, engine: 0, wind: 0.3, radio: '', fan: 0, outside: 0, volume: 0.5};
     this.s = {phase: 0, wind: 0, wind2: 0, fan: 0, t: 0, stat: 0, noteT: 0, noteI: 0, noteF: 220, noteP: 0, bassP: 0,
-      lost: 0, sweepP: 0, beepP: 0, fanG: 0, radioG: 0, out: 0, radioLp: 0, stepAge: 9, stepLp: 0, clickAge: 9, slamAge: 9};
+      lost: 0, sweepP: 0, engG: 1, lp1: 0, lp2: 0, beepP: 0, fanG: 0, radioG: 0, out: 0, radioLp: 0, stepAge: 9, stepLp: 0, clickAge: 9, slamAge: 9};
     this.echo = new Float32Array(Math.floor(0.33 * RATE));
     this.echoI = 0;
     this.acc = 0; this.prev = 0; this.cur = 0;
@@ -37,15 +37,23 @@ class SnowTaxi extends AudioWorkletProcessor {
     s.stat = Math.max(0, s.stat - dt);
     const n = Math.random() * 2 - 1;
     s.out += (p.outside - s.out) * 0.0004;
-    s.phase = fmod(s.phase + (32 + Math.abs(p.speed) * 3.5) * dt, 1);
+    const load = Math.min(Math.abs(p.speed) / 20, 1);
+    s.phase = fmod(s.phase + (26 + Math.abs(p.speed) * 2.8) * dt, 1);
     let engine = 0;
-    if (p.engine) engine = (Math.sin(TAU * s.phase) + 0.45 * Math.sin(2 * TAU * s.phase) + 0.2 * Math.sin(3 * TAU * s.phase)) * 0.06;
+    s.engG += ((p.engine ? 1 : 0) - s.engG) * 0.0006;
+    if (s.engG > 0.001) {
+      const pulse = Math.exp(-s.phase * 7) - 0.14 + n * 0.25 * Math.exp(-s.phase * 12);
+      const a = 1 - Math.exp(-TAU * (260 + 520 * load) * dt);
+      s.lp1 += (pulse - s.lp1) * a;
+      s.lp2 += (s.lp1 - s.lp2) * a;
+      engine = (s.lp2 * 0.55 + Math.sin(TAU * s.phase) * 0.05) * (0.75 + 0.5 * load) * s.engG;
+    }
     s.wind = s.wind * 0.996 + n * 0.004;
     s.wind2 = s.wind2 * 0.9 + n * 0.1;
     const wind = (s.wind * 3.5 + s.wind2 * 0.03) * (0.35 + p.wind * 1.1);
     s.fanG += (p.fan * 0.035 - s.fanG) * 0.0005;
     s.fan = s.fan * 0.85 + n * 0.15;
-    let out = engine * lerp(1, 0.5, s.out) + wind * (1 + 0.35 * s.out) + s.fan * s.fanG * 2.8 * (1 - s.out);
+    let out = engine * lerp(1, 0.55, s.out) + wind * lerp(0.45, 1.35, s.out) + s.fan * s.fanG * 2.8 * (1 - s.out);
     const musicOn = p.radio === 'music', lostOn = p.radio === 'static';
     s.radioG += ((musicOn || lostOn ? 1 : 0) - s.radioG) * 0.001;
     if (s.radioG > 0.001) {
