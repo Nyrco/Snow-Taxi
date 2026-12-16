@@ -275,14 +275,16 @@ func _on_event(name: String) -> void:
 			hud.set_hint("")
 			hud.show_end(rm.rides_done)
 
-## Navigateur / téléphone : la ville n'est dessinée qu'à ~80 m (au-delà, le brouillard la cache déjà).
+## Navigateur / téléphone : la ville n'est dessinée qu'à ~55 m (au-delà, le brouillard la cache déjà : il en reste 2 %).
 func _limit_draw_distance() -> void:
-	var dist := 80.0
+	var dist := 55.0
 	for n in find_children("*", "GeometryInstance3D", true, false):
 		if car.is_ancestor_of(n) or player.is_ancestor_of(n) or n is GPUParticles3D:
 			continue
-		n.visibility_range_end = dist
-		n.visibility_range_end_margin = 4.0
+		var g := n as GeometryInstance3D
+		if g.visibility_range_end == 0.0 or g.visibility_range_end > dist:
+			g.visibility_range_end = dist
+			g.visibility_range_end_margin = 4.0
 
 ## Monter / descendre du taxi (F ou B), seulement à l'arrêt ; à pied, ouvrir / fermer les autres portières.
 func _toggle_car() -> void:

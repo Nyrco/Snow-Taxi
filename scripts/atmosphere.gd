@@ -11,7 +11,7 @@ static func build(parent: Node3D) -> GPUParticles3D:
 	env.background_color = Color(0.01, 0.012, 0.02)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.2, 0.23, 0.33)
-	env.ambient_light_energy = 0.18
+	env.ambient_light_energy = 0.3
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
@@ -34,7 +34,7 @@ static func build(parent: Node3D) -> GPUParticles3D:
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-55, 30, 0)
 	moon.light_color = Color(0.55, 0.65, 0.9)
-	moon.light_energy = 0.06
+	moon.light_energy = 0.14
 	moon.light_volumetric_fog_energy = 0.0
 	parent.add_child(moon)
 
