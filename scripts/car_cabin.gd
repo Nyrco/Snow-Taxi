@@ -5,6 +5,7 @@ extends RefCounted
 
 const MistShader = preload("res://shaders/mist.gdshader")
 const DoorRules = preload("res://scripts/door_rules.gd")
+const WindshieldFlakes = preload("res://scripts/windshield_flakes.gd")
 const TaxiModel = preload("res://models/taxi.glb")
 const WHEEL_RADIUS := 0.315
 
@@ -50,8 +51,6 @@ var _backlight_on := true
 const BACKLIT_MATS := ["needle", "dial_bezel", "tick_major", "tick_minor", "tick_red", "knob_mark", "cold", "hot"]
 var _fresh_angle := 0.0
 var _fresh_vel := 0.0
-var _wiper_angle := 0.0
-var _wiper_phase := 0.0
 var _time := 0.0
 var _speed_t := 0.0
 var _rpm_t := 0.0
@@ -559,12 +558,28 @@ func _build_doors_and_roof(car: Node3D) -> void:
 	dome.light_volumetric_fog_energy = 0.0
 	car.add_child(dome)
 
+## Essuie-glaces modernes en tandem : bras fin, balai plat à déflecteur (géométrie : windshield_flakes.gd).
 func _build_wipers(car: Node3D) -> void:
-	for x in [-0.7, 0.05]:
-		var pivot := node(car, Vector3(x, 0.96, -0.74), Vector3(30, 0, 0))
+	var plane := node(car, Vector3(0, 1.17, -0.6), Vector3(30, 0, 0))   # plan du pare-brise (-z = dehors)
+	var arm_m := mat("wiper_arm", Color(0.035, 0.035, 0.04), 0.0, false, 0.3, 0.45)
+	var blade_m := mat("wiper_blade", Color(0.02, 0.02, 0.025), 0.0, false, 0.0, 0.6)
+	for w in WindshieldFlakes.WIPERS:
+		var pivot := node(plane, Vector3(w.pivot.x, w.pivot.y, -0.024))
 		var holder := node(pivot, Vector3.ZERO)
-		part(holder, Vector3(0.3, 0, 0), Vector3(0.6, 0.02, 0.02), mat("dark", Color.BLACK))
-		part(holder, Vector3(0.32, 0, 0.012), Vector3(0.55, 0.01, 0.012), mat("rubber", Color(0.02, 0.02, 0.02)))
+		var r_in: float = w.r_in
+		var r_out: float = w.r_out
+		var mid := (r_in + r_out) * 0.5
+		var cap := disc(holder, Vector3(0, 0, 0.004), 0.022, 0.026, arm_m, 12)
+		# bras : du pivot au milieu du balai, légèrement décollé de la vitre
+		part(holder, Vector3(mid * 0.5, 0.0, -0.012), Vector3(mid, 0.016, 0.01), arm_m, Vector3(0, -2.5, 0))
+		part(holder, Vector3(mid, 0.0, -0.007), Vector3(0.05, 0.02, 0.012), arm_m)        # attache
+		# balai plat : lame, déflecteur incliné, embouts
+		var bl := r_out - r_in
+		part(holder, Vector3(mid, 0.0, -0.003), Vector3(bl, 0.012, 0.007), blade_m)
+		part(holder, Vector3(mid, 0.003, -0.0075), Vector3(bl - 0.01, 0.014, 0.004), blade_m, Vector3(35, 0, 0))
+		part(holder, Vector3(mid, 0.0, 0.002), Vector3(bl, 0.004, 0.004), mat("rubber", Color(0.02, 0.02, 0.02)))
+		for e in [r_in, r_out]:
+			part(holder, Vector3(e, 0.0, -0.004), Vector3(0.012, 0.016, 0.01), arm_m)
 		wipers.append(holder)
 
 ## Buée intérieure : pare-brise et vitres avant.
@@ -613,14 +628,10 @@ func update(delta: float, s: Dictionary) -> void:
 	var engine_on: bool = s.engine_on
 	wheel.rotation.y = -s.steer * 2.4
 	# essuie-glaces
-	if s.wipers_on and engine_on:
-		_wiper_phase += delta * 2.4
-		_wiper_angle = (0.5 - 0.5 * cos(_wiper_phase)) * 1.6
-	else:
-		_wiper_angle = move_toward(_wiper_angle, 0.0, delta * 2.0)
-		_wiper_phase = 0.0
-	for w in wipers:
-		w.rotation.z = _wiper_angle
+	var angles: Array = s.get("wiper_angles", [])
+	for i in wipers.size():
+		if i < angles.size():
+			wipers[i].rotation.z = angles[i]
 	# aiguilles : vitesse (0-180 km/h), régime (0-8000 tr/min), essence
 	var kmh := absf(s.speed) * 3.6
 	_speed_t = move_toward(_speed_t, clampf(kmh / 180.0, 0.0, 1.0) if engine_on else 0.0, delta * 1.5)

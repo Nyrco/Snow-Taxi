@@ -5,6 +5,7 @@ const RIDE := 0.07          # caisse surélevée : pneus 7 cm plus bas que les p
 const Atmosphere = preload("res://scripts/atmosphere.gd")
 const CarPhysics = preload("res://scripts/car_physics.gd")
 const SnowCover = preload("res://scripts/snow_cover.gd")
+const WindshieldFlakes = preload("res://scripts/windshield_flakes.gd")
 const SnowShader = preload("res://shaders/snow_cover.gdshader")
 const FrostShader = preload("res://shaders/frost.gdshader")
 const CarCabin = preload("res://scripts/car_cabin.gd")
@@ -42,6 +43,8 @@ var wipers_on := false
 var driver_inside := true        # faux quand le chauffeur est descendu (ou en train de monter / descendre)
 var wind := Vector3.ZERO          # vent (repère monde), fourni par main
 var cover = SnowCover.new()
+var flakes = WindshieldFlakes.new()   # flocons isolés sur le pare-brise + balais
+var _ws_mat: ShaderMaterial
 var radio = CarRadio.new()
 var climate = Climate.new()
 var _frost_mat: ShaderMaterial
@@ -209,6 +212,7 @@ func _process(delta: float) -> void:
 	meter.update(delta, absf(forward_speed) * delta)
 	var wind_local := global_transform.basis.inverse() * wind
 	cover.update(delta, engine_on, forward_speed, wipers_on, wind_local, climate.effective_level(engine_on))
+	flakes.update(delta, forward_speed, wipers_on, engine_on, climate.effective_level(engine_on))
 	_apply_snow_cover()
 	_frost_mat.set_shader_parameter("ice", climate.ice)
 	cabin.update_wheels(delta, forward_speed, _steer)
@@ -219,7 +223,7 @@ func _process(delta: float) -> void:
 		var local := global_transform.basis.inverse() * Vector3(to.x, 0, to.z)
 		gps_angle = atan2(-local.x, -local.z)
 	cabin.update(delta, {
-		"engine_on": engine_on, "steer": _steer, "wipers_on": wipers_on, "speed": forward_speed,
+		"engine_on": engine_on, "steer": _steer, "wipers_on": wipers_on, "wiper_angles": [flakes.angle(0), flakes.angle(1)], "speed": forward_speed,
 		"throttle": throttle_input, "heater": climate.effective_level(engine_on), "mist": climate.mist,
 		"warmth": climate.warmth, "ice": climate.ice,
 		"radio_text": radio.display(), "radio_index": radio.index, "radio_glitch": radio_glitch > 0.0,
@@ -322,9 +326,8 @@ func _build_snow_cover() -> void:
 	ws.translate_object_local(Vector3(0, 0, -0.012))
 	var m: ShaderMaterial = ws.material_override
 	m.set_shader_parameter("use_wiper_mask", true)
-	# axes des essuie-glaces en UV : x -0.7 et 0.05, 24 cm sous le centre de la vitre
-	m.set_shader_parameter("pivot_a", Vector2((-0.7 + 0.83) / 1.66, 0.5 + 0.2425 / 0.8))
-	m.set_shader_parameter("pivot_b", Vector2((0.05 + 0.83) / 1.66, 0.5 + 0.2425 / 0.8))
+	flakes.setup(m)
+	_ws_mat = m
 	# capot
 	var hood := _snow_overlay("hood", Vector3(0, 0.852, -1.55), Vector3(-94.7, 0, 0), Vector2(1.5, 1.25), 0.04)
 	hood.reparent(cabin.lids["HOOD"], true)       # la neige se lève avec le capot
@@ -385,3 +388,5 @@ func _apply_snow_cover() -> void:
 			mat.set_shader_parameter("coverage", cover.get_level(surface))
 			if surface == "windshield":
 				mat.set_shader_parameter("wiped_coverage", cover.get_level("windshield_wiped"))
+	if _ws_mat:
+		flakes.apply(_ws_mat)

@@ -12,6 +12,7 @@ const Climate = preload("res://scripts/climate.gd")
 const Taximeter = preload("res://scripts/taximeter.gd")
 const DoorRules = preload("res://scripts/door_rules.gd")
 const TrunkStorage = preload("res://scripts/trunk_storage.gd")
+const WindshieldFlakes = preload("res://scripts/windshield_flakes.gd")
 
 var failures := 0
 
@@ -42,6 +43,7 @@ func _init() -> void:
 	test_driver_outside_blocks_rides()
 	test_door_rules()
 	test_trunk_storage()
+	test_windshield_flakes()
 	if failures == 0:
 		print("ALL TESTS PASSED")
 	else:
@@ -391,3 +393,38 @@ func test_frozen_windshield() -> void:
 	for i in 3000:
 		w.update(0.1, false, false)
 	check(w.warmth < 0.1 and w.ice > 0.0, "moteur coupé longtemps : il refroidit et le givre revient")
+
+func test_windshield_flakes() -> void:
+	print("flocons sur le pare-brise et balais")
+	var f = WindshieldFlakes.new()
+	for i in 50:
+		f.update(0.1, 0.0, false, false)
+	var parked: float = f.clock
+	var f2 = WindshieldFlakes.new()
+	for i in 50:
+		f2.update(0.1, 15.0, false, true)
+	check(f2.clock > parked * 5.0, "en roulant, les flocons se posent et fondent bien plus vite qu'à l'arrêt")
+	check(f2.density > f.density, "en roulant, plus de flocons sur la vitre")
+	check(f2.sweep == 0.0 and f2.wiped_at(0, 0.5) < 0.0, "balais au repos : rien n'est balayé")
+	# un demi-aller : la moitié basse de la course est balayée, pas le haut
+	while f2.sweep < 0.5:
+		f2.update(0.02, 15.0, true, true)
+	check(f2.wiped_at(0, 0.3) > 0.0 and f2.wiped_at(1, 0.3) > 0.0, "les deux balais effacent les flocons sur leur passage")
+	check(f2.wiped_at(0, 0.95) < 0.0, "le haut de la course n'est pas encore balayé")
+	while f2.sweep < 0.99:
+		f2.update(0.02, 15.0, true, true)
+	check(f2.wiped_at(0, 1.0) > 0.0, "en haut de course tout l'arc est balayé")
+	check(absf(f2.angle(0) - WindshieldFlakes.WIPERS[0].a1) < 0.05, "le balai conducteur atteint sa butée")
+	# moteur coupé : les balais reviennent au repos
+	for i in 100:
+		f2.update(0.05, 0.0, true, false)
+	check(f2.sweep == 0.0, "moteur coupé, les balais reviennent en bas")
+	var f3 = WindshieldFlakes.new()
+	for i in 100:
+		f3.update(0.1, 0.0, false, true, 3)
+	check(f3.melt > 0.5, "le chauffage fait fondre les flocons plus vite")
+	f3.update(0.05, 0.0, true, true)
+	check(f3.reach < 0.1, "à la mise en marche, la couche de neige n'est pas encore dégagée")
+	while f3.sweep < 0.6:
+		f3.update(0.02, 0.0, true, true)
+	check(f3.reach >= 0.6 and f3.reach < 0.7, "la neige est dégagée jusqu'où le balai est allé")
