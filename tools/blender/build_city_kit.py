@@ -697,6 +697,7 @@ def text_mesh(b, s, center, size, m, depth=0.02):
     cu.align_x = "CENTER"
     cu.align_y = "CENTER"
     cu.extrude = depth
+    cu.resolution_u = 3              # lettres légères : peu de segments dans les courbes
     ob = bpy.data.objects.new("T", cu)
     scene.collection.objects.link(ob)
     dg = bpy.context.evaluated_depsgraph_get()
@@ -1037,10 +1038,318 @@ def railing():
     return b.build("Railing")
 
 
+# ---------------------------------------------------------------- dépôt, clinique, commerces
+
+SHOPLIT = material("ShopLit", (1.0, 0.78, 0.45), 0.3, 0.0, 2.0)          # vitrine éclairée
+NEON = {k: material("Neon" + k, c, 0.3, 0.0, 4.0) for k, c in
+        (("P", (1.0, 0.25, 0.6)), ("C", (0.3, 0.9, 1.0)), ("R", (1.0, 0.15, 0.1)), ("G", (0.2, 1.0, 0.4)),
+         ("Y", (1.0, 0.8, 0.3)))}
+RENDER = material("Render", (0.78, 0.78, 0.74), 0.9)                       # crépi clair
+CLAD = material("Cladding", (0.3, 0.34, 0.4), 0.6, 0.3)                    # bardage métallique
+TAXI = material("TaxiYellow", (0.85, 0.65, 0.1), 0.5)
+AWNING = material("Awning", (0.5, 0.08, 0.08), 0.8)
+
+
+def flat_roof(b, W, D, H, parapet=0.6, front_icicles=10, wall=None):
+    """Toit-terrasse : acrotère, couche de neige, couvertines enneigées, stalactites en façade."""
+    wall = wall or TRIM
+    t = 0.25
+    for (cx, cz, sx, sz) in ((0, -t / 2, W, t), (0, -D + t / 2, W, t), (-W / 2 + t / 2, -D / 2, t, D), (W / 2 - t / 2, -D / 2, t, D)):
+        b.box((cx, H + parapet / 2, cz), (sx, parapet, sz), wall)
+        b.box((cx, H + parapet + 0.04, cz), (sx + 0.08, 0.08, sz + 0.08), METAL)
+        b.box((cx, H + parapet + 0.13, cz), (sx + 0.02, 0.1, sz + 0.02), SNOW)
+    b.box((0, H + 0.25, -D / 2), (W - 0.5, 0.5, D - 0.5), SNOW)
+    icicles(b, -W / 2 + 0.2, W / 2 - 0.2, H + parapet - 0.02, 0.06, front_icicles)
+
+
+def sign(b, text, center, w, h, letter_size, board=SIGN, letters=LETTER, snow=True):
+    cx, cy, cz = center
+    b.box((cx, cy, cz), (w, h, 0.08), board)
+    text_mesh(b, text, (cx, cy, cz + 0.04), letter_size, letters)
+    if snow:
+        b.box((cx, cy + h / 2 + 0.04, cz), (w, 0.08, 0.14), SNOW)
+
+
+def shop_window(b, x, yb, w, h, z=0.0, glass=None, mullions=2):
+    """Vitrine : cadre, verre éclairé, petits bois, allège et appui enneigé."""
+    glass = glass or SHOPLIT
+    b.box((x, yb + h / 2, z + 0.02), (w, h, 0.04), glass)
+    for sx in (-1, 1):
+        b.box((x + sx * (w / 2 + 0.05), yb + h / 2, z + 0.05), (0.1, h + 0.1, 0.1), TRIM)
+    b.box((x, yb + h + 0.05, z + 0.05), (w + 0.2, 0.1, 0.1), TRIM)
+    if not FAR:
+        for i in range(1, mullions):
+            b.box((x - w / 2 + w * i / mullions, yb + h / 2, z + 0.05), (0.06, h, 0.05), TRIM)
+    b.box((x, yb - 0.05, z + 0.1), (w + 0.3, 0.1, 0.22), TRIM)
+    b.box((x, yb + 0.03, z + 0.12), (w + 0.25, 0.06, 0.2), SNOW)
+
+
+def depot():
+    """Dépôt Central : hangar des taxis, deux grandes portes, enseigne jaune, pompe à essence."""
+    b = Builder()
+    W, D, H = 11.6, 12.0, 5.4
+    b.box((0, 0.6, -D / 2), (W, 1.2, D), BRICK)
+    b.box((0, (H + 1.2) / 2, -D / 2), (W - 0.04, H - 1.2, D - 0.04), CLAD)
+    if not FAR:
+        for i in range(24):                               # nervures du bardage
+            x = -W / 2 + 0.25 + i * (W - 0.5) / 23
+            if abs(abs(x) - 2.8) < 2.2:
+                continue
+            b.box((x, (H + 1.2) / 2, 0.02), (0.06, H - 1.2, 0.05), CLAD)
+    flat_roof(b, W, D, H, 0.5, 14, wall=CLAD)
+    for sx in (-1, 1):
+        x = sx * 2.8
+        b.box((x, 1.85, 0.03), (4.2, 3.7, 0.06), GDOOR)
+        if not FAR:
+            for k in range(1, 6):
+                b.box((x, k * 0.62, 0.065), (4.2, 0.035, 0.02), DARK)
+            b.box((x, 2.3, 0.07), (3.4, 0.35, 0.02), GLASS)
+        b.box((x, 3.8, 0.08), (4.5, 0.2, 0.16), TRIM)
+        for ex in (-1, 1):
+            b.box((x + ex * 2.2, 1.9, 0.08), (0.2, 3.8, 0.16), TRIM)
+        b.box((x, 4.1, 0.25), (0.4, 0.2, 0.3), POLE)              # lampe au-dessus de la porte
+        b.box((x, 3.98, 0.3), (0.32, 0.08, 0.24), PORCH)
+        b.marker("Porch", (x, 3.8, 0.8))
+        # chasse-roues jaunes
+        b.tube([Vector((x + sx * 2.45, 0, 0.5)), Vector((x + sx * 2.45, 0.9, 0.5))], [0.1, 0.1], TAXI, segs=8)
+        b.box((x + sx * 2.45, 0.95, 0.5), (0.2, 0.06, 0.2), SNOW)
+    sign(b, "DÉPÔT CENTRAL  ·  TAXIS", (0, 4.75, 0.12), 9.0, 0.75, 0.42, letters=NEON["Y"])
+    # bureau du chef de dépôt sur le côté, fenêtre éclairée
+    for sx in (-1, 1):
+        window(b, sx * W / 2, 2.2, -3.0, sx * math.pi / 2, shutters=False)
+        window(b, sx * W / 2, 2.2, -8.5, sx * math.pi / 2, shutters=False)
+    # pompe à essence d'époque sur un îlot
+    px, pz = -4.9, 2.4
+    b.box((px, 0.1, pz), (1.2, 0.2, 0.9), FOUND)
+    b.box((px, 0.23, pz), (1.15, 0.06, 0.85), SNOW)
+    b.box((px, 1.0, pz), (0.55, 1.5, 0.4), TAXI)
+    b.box((px, 1.35, pz + 0.21), (0.4, 0.3, 0.02), SHOPLIT)
+    b.loft_z([(pz - 0.15, px, 1.95, 0.3, 0.3, 2.0, None), (pz + 0.15, px, 1.95, 0.3, 0.3, 2.0, None)], TRIM, segs=12)
+    b.box((px, 2.3, pz), (0.5, 0.1, 0.3), SNOW)
+    b.tube([Vector((px + 0.28, 1.2, pz)), Vector((px + 0.45, 0.8, pz + 0.1)), Vector((px + 0.3, 0.5, pz + 0.25))],
+           [0.03, 0.03, 0.03], TIRE, segs=5, caps=True)
+    b.marker("Door", (0, 0, 0.5))
+    b.marker("Col", (0, H / 2, -D / 2), 0, (W, H, D))
+    b.marker("Col", (px, 1.0, pz), 0, (1.2, 2.0, 0.9))
+    return b.build("Depot", smooth_angle=30)
+
+
+def clinic():
+    """Clinique Saint-Gall : deux niveaux en crépi blanc, auvent des urgences, croix rouge lumineuse."""
+    b = Builder()
+    W, D, H = 11.2, 9.0, 6.8
+    b.box((0, 0.25, -D / 2), (W + 0.1, 0.5, D + 0.1), FOUND)
+    b.box((0, H / 2, -D / 2), (W, H, D), RENDER)
+    b.box((0, 3.45, 0.03), (W + 0.04, 0.25, 0.1), TRIM)
+    flat_roof(b, W, D, H, 0.7, 14, wall=RENDER)
+    for x in (-4.4, -3.0, 3.0, 4.4):
+        window(b, x, 1.9, 0.0, shutters=False)
+    for x in (-4.4, -3.0, -1.6, 0.0, 1.6, 3.0, 4.4):
+        window(b, x, 5.0, 0.0, shutters=False)
+    for sx in (-1, 1):
+        for z in (-2.5, -6.5):
+            for y in (1.9, 5.0):
+                window(b, sx * W / 2, y, z, sx * math.pi / 2, shutters=False)
+    # entrée vitrée éclairée, auvent sur deux poteaux, rampe
+    shop_window(b, 0.0, 0.5, 2.6, 2.4, 0.0, mullions=2)
+    b.box((0, 1.7, 0.08), (0.06, 2.4, 0.04), METAL)
+    b.box((0, 3.1, 1.6), (4.2, 0.25, 3.2), RENDER)
+    b.box((0, 3.3, 1.6), (4.1, 0.16, 3.1), SNOW)
+    b.tube([Vector((-2.0, 3.35, 3.2)), Vector((2.0, 3.35, 3.2))], [0.12, 0.12], SNOW, ref=Vector((0, 1, 0)), segs=6)
+    icicles(b, -1.9, 1.9, 2.95, 3.2, 8)
+    for sx in (-1, 1):
+        b.tube([Vector((sx * 1.85, 0.0, 3.0)), Vector((sx * 1.85, 3.0, 3.0))], [0.1, 0.1], TRIM, segs=8)
+        b.box((sx * 0.9, 2.95, 2.6), (0.5, 0.06, 0.3), SHOPLIT)
+        b.marker("Porch", (sx * 0.9, 2.7, 2.6))
+    b.box((0, 0.25, 1.2), (3.6, 0.5, 2.4), FOUND)
+    b.box((0, 0.51, 1.2), (3.5, 0.04, 2.3), SNOW)
+    sign(b, "URGENCES", (0, 3.55, 3.2), 3.0, 0.4, 0.3, board=RENDER, letters=NEON["R"], snow=False)
+    # croix rouge en drapeau sur la façade
+    cx, cy = 4.6, 5.6
+    b.box((cx, cy, 0.4), (0.1, 0.1, 0.8), METAL)
+    for (sx, sy) in ((1.0, 0.32), (0.32, 1.0)):
+        b.box((cx, cy, 0.85), (0.08 + 0.0, sy, sx), NEON["R"])
+    b.box((cx, cy + 0.52, 0.85), (0.1, 0.06, 0.34), SNOW)
+    text_mesh(b, "CLINIQUE SAINT-GALL", (-1.2, H + 0.35, 0.03), 0.42, DARK)
+    b.marker("GlowR", (cx, cy, 1.5))
+    b.marker("Door", (0, 0, 0.5))
+    b.marker("Col", (0, H / 2, -D / 2), 0, (W, H, D))
+    return b.build("Clinic", smooth_angle=30)
+
+
+def pharmacy():
+    """Pharmacie de garde : boutique au rez-de-chaussée, logement à l'étage, croix verte en drapeau."""
+    b = Builder()
+    L, S, H, rh = 8.6, 8.0, 6.0, 2.4
+    gable_shell(b, L, S, H, rh, chimney=(2.6, -5.0), icicle_count=12, wall=RENDER)
+    downspouts(b, L, H)
+    # devanture
+    b.box((0, 1.65, 0.06), (L + 0.04, 3.3, 0.12), DARK)
+    for x in (-2.4, 2.4):
+        shop_window(b, x, 0.6, 2.8, 2.0, 0.12, mullions=1)
+    b.box((0, 1.45, 0.12), (1.1, 2.3, 0.06), SHOPLIT)
+    b.box((0, 1.45, 0.16), (0.04, 2.3, 0.04), METAL)
+    b.box((0, 0.2, 0.6), (1.6, 0.4, 0.9), FOUND)
+    b.box((0, 0.42, 0.58), (1.5, 0.04, 0.8), SNOW)
+    sign(b, "PHARMACIE", (0, 3.0, 0.17), 5.6, 0.5, 0.36, board=material("PharmaGreen", (0.05, 0.3, 0.15), 0.6), letters=LETTER)
+    for x in (-2.4, 2.4):
+        window(b, x, 4.6, 0.0)
+    for sx in (-1, 1):
+        window(b, sx * L / 2, 4.6, -S / 2, sx * math.pi / 2, shutters=False)
+    # croix verte en drapeau, sur potence
+    cx, cy = -L / 2 + 0.6, 4.2
+    b.box((cx, cy, 0.5), (0.08, 0.08, 1.0), METAL)
+    for (sz, sy) in ((0.9, 0.3), (0.3, 0.9)):
+        b.box((cx, cy, 1.1), (0.12, sy, sz), NEON["G"])
+    b.box((cx, cy + 0.48, 1.1), (0.14, 0.06, 0.32), SNOW)
+    b.box((1.6, 1.2, 0.2), (0.5, 0.25, 0.05), NEON["G"])           # « de garde »
+    b.marker("Porch", (0, 2.6, 0.9))
+    b.marker("GlowG", (cx, cy, 1.6))
+    b.marker("Door", (0, 0, 0.5))
+    b.marker("Col", (0, H / 2, -S / 2), 0, (L, H, S))
+    return b.build("Pharmacy", smooth_angle=30)
+
+
+def cafe():
+    """Café Lumen : brique, grandes vitrines chaudes, store rayé chargé de neige, terrasse abandonnée."""
+    b = Builder()
+    W, D, H = 9.6, 8.0, 4.6
+    b.box((0, H / 2, -D / 2), (W, H, D), BRICK)
+    b.box((0, 0.2, -D / 2), (W + 0.1, 0.4, D + 0.1), FOUND)
+    flat_roof(b, W, D, H, 1.0, 12, wall=BRICK)
+    b.box((0, H + 1.05, 0.04), (W + 0.1, 0.12, 0.14), TRIM)
+    for x in (-3.1, 3.1):
+        shop_window(b, x, 0.7, 2.8, 2.0, 0.0, mullions=3)
+    b.box((0, 1.4, 0.03), (1.1, 2.2, 0.06), DOOR)
+    b.box((0, 1.75, 0.07), (0.7, 1.0, 0.03), SHOPLIT)
+    for sx in (-1, 1):
+        b.box((sx * 0.62, 1.5, 0.06), (0.14, 2.4, 0.1), TRIM)
+    # store rayé incliné, neige dessus
+    pa = 0.38
+    if not FAR:
+        n = 16
+        for i in range(n):
+            x = -W / 2 + 0.3 + (W - 0.6) * (i + 0.5) / n
+            b.box((x, 3.2, 0.75), ((W - 0.6) / n, 0.05, 1.6), AWNING if i % 2 == 0 else TRIM, rot_x=pa)
+            b.prism_z(1.5, 1.56, [(x - (W - 0.6) / n / 2, 2.92), (x + (W - 0.6) / n / 2, 2.92), (x, 2.7)],
+                      AWNING if i % 2 == 0 else TRIM)
+    b.box((0, 3.33, 0.73), (W - 0.6, 0.18, 1.55), SNOW, rot_x=pa)
+    sign(b, "CAFÉ LUMEN", (0, 4.05, 0.08), 5.0, 0.6, 0.45, letters=NEON["Y"], snow=False)
+    for sx in (-1, 1):
+        b.box((sx * 2.9, 4.05, 0.2), (0.2, 0.12, 0.3), POLE)
+        b.marker("Porch", (sx * 2.0, 3.6, 1.0))
+    # terrasse oubliée : tables et chaises sous la neige
+    if not FAR:
+        for tx in (-3.0, 3.0):
+            b.tube([Vector((tx, 0, 2.6)), Vector((tx, 0.72, 2.6))], [0.04, 0.04], METAL, segs=6)
+            b.loft_z([(2.25, tx, 0.74, 0.36, 0.03, 2, None), (2.95, tx, 0.74, 0.36, 0.03, 2, None)], METAL, segs=10)
+            b.loft_z([(2.3, tx, 0.82, 0.33, 0.07, 2, 0.77), (2.9, tx, 0.82, 0.33, 0.07, 2, 0.77)], SNOW, segs=10)
+            for cx in (tx - 0.7, tx + 0.7):
+                b.box((cx, 0.45, 2.6), (0.42, 0.05, 0.42), METAL)
+                b.box((cx + (0.2 if cx > tx else -0.2), 0.75, 2.6), (0.04, 0.6, 0.42), METAL)
+                b.box((cx, 0.5, 2.6), (0.4, 0.06, 0.4), SNOW)
+                for (lx, lz) in ((-0.18, -0.18), (0.18, -0.18), (-0.18, 0.18), (0.18, 0.18)):
+                    b.box((cx + lx, 0.22, 2.6 + lz), (0.03, 0.44, 0.03), METAL)
+    for sx in (-1, 1):
+        window(b, sx * W / 2, 2.0, -4.0, sx * math.pi / 2, shutters=False)
+    b.marker("GlowY", (0, 2.0, 1.2))
+    b.marker("Door", (0, 0, 0.5))
+    b.marker("Col", (0, H / 2, -D / 2), 0, (W, H, D))
+    return b.build("Cafe", smooth_angle=30)
+
+
+def motel():
+    """Motel Borealis : rangée de chambres sous une coursive, réception éclairée, enseigne au néon."""
+    b = Builder()
+    W, D, H = 11.4, 7.0, 3.3
+    b.box((0, H / 2, -D / 2), (W, H, D), RENDER)
+    b.box((0, 0.15, -D / 2 + 0.75), (W + 0.1, 0.3, D + 1.6), FOUND)
+    b.box((0, 0.31, 0.75), (W, 0.03, 1.5), SNOW)
+    # toit débordant sur poteaux (coursive)
+    b.box((0, H + 0.1, -D / 2 + 0.8), (W + 0.4, 0.2, D + 1.8), ROOF)
+    b.box((0, H + 0.35, -D / 2 + 0.8), (W + 0.3, 0.3, D + 1.7), SNOW)
+    b.tube([Vector((-W / 2 - 0.15, H + 0.3, 1.7)), Vector((W / 2 + 0.15, H + 0.3, 1.7))], [0.15, 0.15], SNOW,
+           ref=Vector((0, 1, 0)), segs=6)
+    icicles(b, -W / 2, W / 2, H - 0.02, 1.75, 16)
+    for x in (-5.6, -1.9, 1.44, 5.6):
+        b.box((x, H / 2, 1.5), (0.14, H, 0.14), TRIM)
+    # quatre chambres : porte numérotée, fenêtre, lampe
+    for i, x in enumerate((-4.6, -2.4, -0.2, 2.0)):
+        b.box((x, 1.3, 0.03), (0.9, 2.1, 0.06), DOOR)
+        text_mesh(b, str(i + 1), (x, 1.85, 0.07), 0.22, TRIM, depth=0.01)
+        window(b, x + 1.05, 1.6, 0.0, shutters=False, scale=0.75)
+        b.box((x - 0.65, 2.2, 0.1), (0.16, 0.22, 0.12), PORCH)
+    for i, x in enumerate((-4.6, -2.4, -0.2, 2.0)):
+        if i in (1, 3):
+            b.marker("Porch", (x - 0.65, 2.1, 0.7))
+    # réception
+    shop_window(b, 4.5, 0.8, 1.6, 1.5, 0.0, mullions=2)
+    b.box((3.4, 1.3, 0.03), (0.9, 2.1, 0.06), GLASS)
+    sign(b, "RÉCEPTION", (4.0, 2.75, 0.08), 2.4, 0.35, 0.22, letters=NEON["C"], snow=False)
+    b.box((5.25, 0.6, 0.6), (0.7, 1.2, 0.6), TRIM)                     # machine à glaçons
+    text_mesh(b, "ICE", (5.25, 0.85, 0.91), 0.16, NEON["C"], depth=0.01)
+    b.box((5.25, 1.25, 0.6), (0.72, 0.1, 0.62), SNOW)
+    # grande enseigne sur mât, au bord du trottoir
+    mx, mz = -4.3, 4.6
+    b.tube([Vector((mx, 0, mz)), Vector((mx, 4.2, mz))], [0.12, 0.1], POLE, segs=8)
+    b.box((mx, 5.0, mz), (3.4, 1.5, 0.3), SIGN)
+    text_mesh(b, "MOTEL", (mx, 5.3, mz + 0.16), 0.55, NEON["P"], depth=0.03)
+    text_mesh(b, "BOREALIS", (mx, 4.65, mz + 0.16), 0.34, NEON["C"], depth=0.03)
+    b.box((mx, 5.8, mz), (3.5, 0.12, 0.4), SNOW)
+    b.box((mx, 3.85, mz), (2.4, 0.4, 0.14), SIGN)
+    text_mesh(b, "CHAMBRES LIBRES", (mx, 3.85, mz + 0.08), 0.2, NEON["R"], depth=0.015)
+    b.marker("GlowP", (mx, 5.0, mz + 1.0))
+    b.marker("Door", (3.4, 0, 0.5))
+    b.marker("Col", (0, H / 2, -D / 2), 0, (W, H, D))
+    b.marker("Col", (mx, 2.0, mz), 0, (0.3, 4.0, 0.3))
+    return b.build("Motel", smooth_angle=30)
+
+
+def bar():
+    """Bar L'Ours Blanc : maison de bois sombre, petits carreaux ambrés, enseigne pendue, néon « BAR »."""
+    b = Builder()
+    L, S, H, rh = 8.8, 8.4, 5.8, 2.6
+    gable_shell(b, L, S, H, rh, chimney=(-2.8, -5.6), icicle_count=12, wall=WOOD)
+    downspouts(b, L, H)
+    if not FAR:
+        for k in range(1, 14):                                  # planches verticales
+            x = -L / 2 + k * L / 14
+            b.box((x, H / 2 + 0.2, 0.02), (0.05, H - 0.4, 0.04), DARK)
+    door(b, 0.0, porch_lamp=False)
+    for x in (-2.7, 2.7):
+        shop_window(b, x, 0.9, 2.0, 1.5, 0.0, mullions=4)
+        b.box((x, 1.65, 0.05), (2.0, 0.05, 0.04), TRIM)
+    for x in (-2.4, 2.4):
+        window(b, x, 4.4, 0.0, shutters=True)
+    sign(b, "BAR", (0, 3.25, 0.1), 1.4, 0.5, 0.4, letters=NEON["R"], snow=False)
+    # enseigne pendue à une potence : l'ours blanc
+    cx = 3.9
+    b.box((cx, 3.4, 0.45), (0.06, 0.06, 0.9), POLE)
+    for dz in (0.2, 0.8):
+        b.box((cx, 3.2, dz), (0.02, 0.4, 0.02), POLE)
+    b.box((cx, 2.6, 0.5), (0.06, 0.8, 0.9), WOOD)
+    b.box((cx, 3.03, 0.5), (0.1, 0.06, 0.92), SNOW)
+    for s in (-1, 1):                                          # ours stylisé des deux côtés
+        b.loft_z([(0.25, cx + s * 0.04, 2.55, 0.01, 0.16, 2.2, None), (0.7, cx + s * 0.04, 2.6, 0.01, 0.2, 2.2, None)], LETTER, segs=8)
+    for x in (-1.0, 1.0):
+        b.box((x, 2.75, 0.15), (0.18, 0.26, 0.16), PORCH)
+    b.marker("Porch", (0, 2.6, 0.9))
+    # caisses de bière sous la neige
+    if not FAR:
+        for i, (x, y) in enumerate(((-4.0, 0.2), (-3.6, 0.2), (-3.8, 0.6))):
+            b.box((x, y, 0.6), (0.4, 0.4, 0.3), material("Crate", (0.15, 0.25, 0.12), 0.8))
+        b.box((-3.8, 0.84, 0.6), (0.44, 0.08, 0.34), SNOW)
+    b.marker("GlowR", (0, 3.25, 1.0))
+    b.marker("Door", (0, 0, 0.5))
+    b.marker("Col", (0, H / 2, -S / 2), 0, (L, H, S))
+    return b.build("Bar", smooth_angle=30)
+
+
 objs = [house_a("HouseA"), house_a("HouseA_m", True), house_b("HouseB"), house_b("HouseB_m", True),
         house_c("HouseC"), house_c("HouseC_m", True), house_d("HouseD"), house_d("HouseD_m", True),
         garage("Garage"), streetlamp(), pine("PineA", 4, 1), pine("PineB", 5, 2), dead_tree(), hedge(), fence(),
-        mailbox(), snowbank(), parked_car(), church(), school(), station(), stone_wall(), railing()]
+        mailbox(), snowbank(), parked_car(), church(), school(), station(), stone_wall(), railing(),
+        depot(), clinic(), pharmacy(), cafe(), motel(), bar()]
 tombs()
 FAR = True
 objs += [house_a("HouseA_far"), house_a("HouseA_m_far", True), house_b("HouseB_far"), house_b("HouseB_m_far", True),
@@ -1121,6 +1430,25 @@ if PREVIEW_DIR:
                               ("ecole", (4, 3, 15), (0, 4, 0), 30),
                               ("gare", (22, 6, 9), (15, 1.5, -5), 28),
                               ("eglise_cote", (-26, 4, -3), (-15, 3, -7), 30)):
+        cam.data.lens = lens
+        cam.location = G(*pos)
+        cam.rotation_mode = "QUATERNION"
+        cam.rotation_quaternion = (G(*at) - cam.location).to_track_quat("-Z", "Y")
+        scene.render.filepath = os.path.join(PREVIEW_DIR, "kit_" + nm + ".png")
+        bpy.ops.render.render(write_still=True)
+        print("RENDERED", scene.render.filepath)
+    # commerces
+    shops = {"Depot": (-26, 0), "Clinic": (-13, 0), "Pharmacy": (-1.5, 0), "Cafe": (9.5, 0), "Motel": (21.5, 0), "Bar": (33, 0)}
+    for o in list(scene.objects):
+        if o.parent is None and o.type == "MESH" and o.name != "ground":
+            o.hide_render = o.name not in shops
+            if o.name in shops:
+                x, z = shops[o.name]
+                o.location = G(x, 0, z)
+    for nm, pos, at, lens in (("commerces", (3.5, 9, 46), (3.5, 3, 0), 22),
+                              ("depot_clinique", (-19.5, 3, 17), (-19.5, 3, 0), 26),
+                              ("pharmacie_cafe", (4, 2.5, 15), (4, 2.5, 0), 26),
+                              ("motel_bar", (27, 3, 17), (27, 2.8, 0), 26)):
         cam.data.lens = lens
         cam.location = G(*pos)
         cam.rotation_mode = "QUATERNION"

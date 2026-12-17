@@ -31,10 +31,10 @@ const ADDRESS_TABLE := {
 ## Ce qui se trouve sur la parcelle de chaque adresse.
 const LANDMARK := {
 	"Dépôt Central": "depot", "4, allée des Bouleaux": "house", "Clinique Saint-Gall": "clinic",
-	"Café Lumen": "shop", "Halte du Nord": "station", "École Jules-Ferry": "school",
+	"Café Lumen": "cafe", "Halte du Nord": "station", "École Jules-Ferry": "school",
 	"Impasse des Saules": "empty", "Pharmacie de garde": "pharmacy", "Pont Gris": "bridge",
-	"9, rue des Tilleuls": "house", "Motel Borealis": "shop", "Église Sainte-Claire": "church",
-	"Bar L'Ours Blanc": "shop", "Cimetière Est": "cemetery",
+	"9, rue des Tilleuls": "house", "Motel Borealis": "motel", "Église Sainte-Claire": "church",
+	"Bar L'Ours Blanc": "bar", "Cimetière Est": "cemetery",
 }
 
 const SIDE_DIR := {"n": Vector3(0, 0, -1), "s": Vector3(0, 0, 1), "e": Vector3(1, 0, 0), "w": Vector3(-1, 0, 0)}
@@ -226,7 +226,6 @@ func _mat(key: String) -> Material:
 			m.roughness = 0.2
 		"roof": m.albedo_color = Color(0.8, 0.82, 0.88)
 		"door": m.albedo_color = Color(0.2, 0.12, 0.08)
-		"garage_door": m.albedo_color = Color(0.45, 0.45, 0.47)
 		"water": m.albedo_color = Color(0.02, 0.03, 0.05); m.roughness = 0.1
 		"porch":
 			m.albedo_color = Color(1.0, 0.6, 0.25)
@@ -241,12 +240,13 @@ func _mat(key: String) -> Material:
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_color = {"stained_R": Color(0.7, 0.12, 0.08), "stained_B": Color(0.12, 0.2, 0.65),
 				"stained_Y": Color(0.95, 0.62, 0.22), "stained_G": Color(0.15, 0.5, 0.25)}[key]
-		"cross_red":
+		"shoplit":
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			m.albedo_color = Color(1.0, 0.15, 0.1)
-		"cross_green":
+			m.albedo_color = Color(0.95, 0.72, 0.42)
+		"neon_P", "neon_C", "neon_R", "neon_G", "neon_Y":
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			m.albedo_color = Color(0.2, 1.0, 0.35)
+			m.albedo_color = {"neon_P": Color(1.0, 0.35, 0.75), "neon_C": Color(0.45, 0.95, 1.0),
+				"neon_R": Color(1.0, 0.25, 0.18), "neon_G": Color(0.3, 1.0, 0.5), "neon_Y": Color(1.0, 0.85, 0.45)}[key]
 		_:
 			if key.begins_with("wall"):
 				# bardage des pavillons, teintes passées (shaders/siding.gdshader)
@@ -545,57 +545,63 @@ func _bridge(parent: Node3D, frame: Transform3D) -> void:
 
 ## Petits bâtiments de quartier : commerces, clinique, école, église, dépôt, halte.
 func _landmark(parent: Node3D, frame: Transform3D, kind: String, lit: Array[Transform3D], dark: Array[Transform3D]) -> void:
-	var front := -4.0
-	match kind:
-		"church", "school", "station":
-			_monument(parent, frame, kind, lit, dark)
-		"depot":
-			_lbox(parent, frame, Vector3(0, 2.6, front - 6.0), Vector3(12.0, 5.2, 12.0), _mat("wall4"), true)
-			_lbox(parent, frame, Vector3(0, 5.3, front - 6.0), Vector3(12.4, 0.2, 12.4), _mat("snow"))
-			_lbox(parent, frame, Vector3(-2.8, 1.8, front + 0.04), Vector3(4.2, 3.6, 0.08), _mat("garage_door"))
-			_lbox(parent, frame, Vector3(2.8, 1.8, front + 0.04), Vector3(4.2, 3.6, 0.08), _mat("garage_door"))
-			_lbox(parent, frame, Vector3(0, 4.3, front + 0.1), Vector3(0.3, 0.3, 0.3), _mat("porch"))
-		_:   # commerce, clinique, pharmacie
-			var wall := _mat("wall5") if kind == "clinic" else _mat("wall%d" % rng.randi_range(0, 3))
-			_lbox(parent, frame, Vector3(0, 2.3, front - 4.0), Vector3(10.0, 4.6, 8.0), wall, true)
-			_lbox(parent, frame, Vector3(0, 4.7, front - 4.0), Vector3(10.4, 0.2, 8.4), _mat("snow"))
-			_lbox(parent, frame, Vector3(-2.0, 1.5, front + 0.03), Vector3(4.5, 2.0, 0.06), _mat("window" if rng.randf() < 0.6 else "window_dark"))
-			_lbox(parent, frame, Vector3(2.5, 1.1, front + 0.04), Vector3(1.2, 2.2, 0.08), _mat("door"))
-			if kind == "clinic" or kind == "pharmacy":
-				var cross := _mat("cross_red" if kind == "clinic" else "cross_green")
-				_lbox(parent, frame, Vector3(3.5, 3.6, front + 0.15), Vector3(1.0, 0.3, 0.1), cross)
-				_lbox(parent, frame, Vector3(3.5, 3.6, front + 0.15), Vector3(0.3, 1.0, 0.1), cross)
+	_monument(parent, frame, kind, lit, dark)
 
-## Église, école et gare du kit Blender, avec leur clôture, leurs lumières et l'allée jusqu'au trottoir.
+const MONUMENTS := {   # genre -> pièce du kit, recul de la façade, part de fenêtres éclairées
+	"church": ["Church", -5.6, 0.0], "school": ["School", -6.0, 0.1], "station": ["Station", -4.2, 0.6],
+	"depot": ["Depot", -4.0, 0.7], "clinic": ["Clinic", -6.5, 0.5], "pharmacy": ["Pharmacy", -4.5, 0.2],
+	"cafe": ["Cafe", -6.0, 0.5], "motel": ["Motel", -7.5, 0.3], "bar": ["Bar", -5.0, 0.4],
+}
+const GLOW := {"GlowR": Color(1.0, 0.2, 0.15), "GlowG": Color(0.2, 1.0, 0.4), "GlowP": Color(1.0, 0.3, 0.7), "GlowY": Color(1.0, 0.75, 0.4)}
+
+## Bâtiments du kit Blender (église, école, gare, dépôt, clinique, commerces), avec leur clôture,
+## leurs lumières (porche, enseignes au néon) et l'allée jusqu'au trottoir.
 func _monument(parent: Node3D, frame: Transform3D, kind: String, lit: Array[Transform3D], dark: Array[Transform3D]) -> void:
-	var piece: String = {"church": "Church", "school": "School", "station": "Station"}[kind]
-	var front: float = {"church": -5.6, "school": -6.0, "station": -4.2}[kind]
+	var piece: String = MONUMENTS[kind][0]
+	var front: float = MONUMENTS[kind][1]
 	var xf := frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, front))
-	var over := {"PorchLamp": _mat("porch"), "Wall": _mat("wall3")}
+	var over := {"PorchLamp": _mat("porch"), "Wall": _mat("wall3"), "ShopLit": _mat("shoplit")}
 	for k in ["R", "B", "Y", "G"]:
 		over["Stained" + k] = _mat("stained_" + k)
+	for k in ["P", "C", "R", "G", "Y"]:
+		over["Neon" + k] = _mat("neon_" + k)
 	_place(parent, piece, xf, over)
-	var lit_chance: float = {"church": 0.0, "school": 0.1, "station": 0.6}[kind]
+	var lit_chance: float = MONUMENTS[kind][2]
 	for t in _marks(piece, "Win"):
 		if rng.randf() < lit_chance:
 			lit.append(xf * t)
 		else:
 			dark.append(xf * t)
-	for t in _marks(piece, "Porch"):
+	# sur téléphone, pas de lampes au dépôt : le taxi démarre devant, chaque lumière y coûte à chaque image
+	for t in (_marks(piece, "Porch") if not (Atmosphere.lite() and kind == "depot") else []):
 		_porch_light(parent, xf * t.origin, 1.4, 5.0)
+	for g in GLOW:            # lueur colorée des enseignes au néon
+		for t in _marks(piece, g):
+			var l := OmniLight3D.new()
+			l.position = xf * t.origin
+			l.light_color = GLOW[g]
+			l.light_energy = 1.3
+			l.omni_range = 6.0
+			l.light_volumetric_fog_energy = 1.0
+			l.distance_fade_enabled = true
+			l.distance_fade_begin = 40.0 if Atmosphere.lite() else 70.0
+			l.distance_fade_length = 10.0
+			parent.add_child(l)
 	var door: Vector3 = _marks(piece, "Door")[0].origin
 	var door_z := front + door.z
-	_lbox(parent, frame, Vector3(door.x, 0.152, door_z * 0.5), Vector3(2.0, 0.01, -door_z), _mat("path"))
+	_lbox(parent, frame, Vector3(door.x, 0.152, door_z * 0.5), Vector3(8.0 if kind == "depot" else 2.0, 0.01, -door_z), _mat("path"))
 	# muret (église), grille (école), rien devant la gare ; congère du chasse-neige
 	var half := 6.0
-	for seg in _segments(-half, half, [[door.x, 1.3]]):
+	for seg in _segments(-half, half, [[door.x, 4.6 if kind == "depot" else 1.3]]):
 		var a: float = seg[0]
 		var b: float = seg[1]
 		var length := b - a
 		var mid := (a + b) * 0.5
-		if kind != "station":
+		if kind == "church" or kind == "school":
 			_place(parent, "StoneWall" if kind == "church" else "Railing", frame * Transform3D(Basis.from_scale(Vector3(length / 4.0, 1, 1)), Vector3(mid, 0, -1.2)))
 			_collider(parent, frame * Transform3D(Basis.IDENTITY, Vector3(mid, 0.6, -1.2)), Vector3(length, 1.2, 0.5))
+		if length < 1.0:
+			continue
 		var bank := Basis.from_scale(Vector3((length - 0.4) / 6.0, rng.randf_range(0.8, 1.15), 1.0))
 		_place(parent, "Snowbank", frame * Transform3D(bank, Vector3(mid, 0.0, 0.45)))
 	if kind == "church":    # arbres morts devant, quelques tombes le long de la nef

@@ -32,6 +32,12 @@ func _views() -> Array:
 		_view("m4_ecole_face", "École Jules-Ferry", 0.0, 4.0, 1.7, 3.5),
 		_view("m5_gare", "Halte du Nord", 8.0, 2.0, 1.7, 1.5),
 		_view("m6_gare_face", "Halte du Nord", -2.0, 3.0, 2.5, 1.0),
+		_view("m7_depot", "Dépôt Central", 6.0, 4.0, 1.7, 3.0),
+		_view("m8_clinique", "Clinique Saint-Gall", -6.0, 4.0, 1.7, 3.5),
+		_view("m9_pharmacie", "Pharmacie de garde", 5.0, 3.0, 1.7, 3.0),
+		_view("mA_cafe", "Café Lumen", -5.0, 3.0, 1.7, 2.5),
+		_view("mB_motel", "Motel Borealis", 6.0, 3.0, 1.7, 2.5),
+		_view("mC_bar", "Bar L'Ours Blanc", -5.0, 3.0, 1.7, 3.0),
 	]
 
 func _process(_delta: float) -> bool:

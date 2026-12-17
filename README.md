@@ -104,7 +104,12 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Monuments : **église Sainte-Claire** (nef de pierre à contreforts, clocher-porche avec horloge, rosace, beffroi et
   flèche, vitraux éclairés de l'intérieur, muret enneigé), **école Jules-Ferry** (brique et pierre, avant-corps à fronton
   et horloge, clocheton, marquise, enseigne « ÉCOLE », grille sur muret, mât) et **Halte du Nord** (petite gare de bois,
-  quai enneigé sous marquise à lambrequin, lampadaires de quai, banc, panneaux, voie ferrée). Vues : `tests/screenshot_monuments.gd`.
+  quai enneigé sous marquise à lambrequin, lampadaires de quai, banc, panneaux, voie ferrée).
+- **Dépôt Central** (hangar à deux portes sectionnelles, enseigne jaune, pompe à essence d'époque), **clinique Saint-Gall**
+  (crépi blanc, auvent des urgences, croix rouge en drapeau), **pharmacie de garde** (devanture, croix verte), **Café Lumen**
+  (vitrines, store rayé, terrasse sous la neige), **Motel Borealis** (chambres sous coursive, réception, enseigne au néon
+  sur mât) et **bar L'Ours Blanc** (maison de bois sombre, néon « BAR », enseigne pendue). Les néons éclairent la neige
+  de leur couleur. Vues : `tests/screenshot_monuments.gd`.
 - Les petites pièces partagent un seul matériau à couleurs de sommets ; le jeu remplace par nom le bardage (`Wall`,
   `shaders/siding.gdshader`, 6 teintes), la neige (`Snow`), portes et volets (palettes), peinture des voitures.
 - Neige et chaussée : `shaders/snow_ground.gdshader` (diffus enveloppant, reflet doux vers les lampadaires, paillettes
