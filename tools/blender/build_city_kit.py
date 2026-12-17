@@ -77,6 +77,12 @@ TAIL = material("TailLight", (0.45, 0.04, 0.03), 0.3)
 STONE = material("Stone", (0.38, 0.38, 0.4), 0.95)
 GDOOR = material("GarageDoor", (0.66, 0.66, 0.64), 0.6)
 DARK = material("DarkGap", (0.06, 0.06, 0.07), 0.9)
+# vitraux (le jeu les remplace par des verres colorés éclairés de l'intérieur)
+STAINED = [material("StainedR", (0.6, 0.1, 0.08), 0.3, 0.0, 1.5), material("StainedB", (0.1, 0.2, 0.6), 0.3, 0.0, 1.5),
+           material("StainedY", (0.85, 0.6, 0.2), 0.3, 0.0, 1.5), material("StainedG", (0.15, 0.45, 0.25), 0.3, 0.0, 1.5)]
+WOOD = material("Wood", (0.3, 0.2, 0.13), 0.85)
+SIGN = material("SignBoard", (0.08, 0.12, 0.2), 0.6)
+LETTER = material("Letters", (0.9, 0.9, 0.86), 0.5)
 
 
 class Builder:
@@ -288,9 +294,10 @@ def window(b, x, y, z, facing=0.0, shutters=True, scale=1.0):
     b.marker("Win", P(0, 0, 0.03), facing, (scale, scale, 1))
 
 
-def door(b, x, porch_lamp=True):
+def door(b, x, porch_lamp=True, z0=0.0):
     if FAR:
         return
+    start = len(b.verts)
     b.box((x, 1.47, 0.03), (1.0, 2.14, 0.06), DOOR)                       # porte (seuil à 0.4)
     b.box((x, 1.9, 0.07), (0.5, 0.4, 0.03), GLASS)                        # petit vitrage
     b.box((x + 0.36, 1.35, 0.09), (0.06, 0.06, 0.08), METAL)              # poignée
@@ -302,13 +309,15 @@ def door(b, x, porch_lamp=True):
     b.box((x, 0.12, 0.95), (1.6, 0.24, 0.5), FOUND)
     b.box((x, 0.415, 0.42), (1.5, 0.05, 0.8), SNOW)
     b.box((x, 0.255, 1.0), (1.5, 0.05, 0.36), SNOW)
-    b.marker("Door", (x, 0, 0.5))
+    b.marker("Door", (x, 0, z0 + 0.5))
     if porch_lamp:
         lx = x + 0.95
         b.box((lx, 2.3, 0.06), (0.16, 0.26, 0.1), POLE)
         b.box((lx, 2.25, 0.15), (0.2, 0.3, 0.16), PORCH)
         b.box((lx, 2.43, 0.15), (0.26, 0.06, 0.22), POLE)
-        b.marker("Porch", (lx, 2.2, 0.6))
+        b.marker("Porch", (lx, 2.2, z0 + 0.6))
+    if z0:
+        b.transform_since(start, lambda v: v + Vector((0, 0, z0)))
 
 
 def icicles(b, x0, x1, y, z, count):
@@ -324,7 +333,7 @@ def icicles(b, x0, x1, y, z, count):
 
 # ---------------------------------------------------------------- pavillon (toit à deux pans)
 
-def gable_shell(b, L, S, H, rh, ox=0.38, oz=0.42, chimney=None, icicle_count=10):
+def gable_shell(b, L, S, H, rh, ox=0.38, oz=0.42, chimney=None, icicle_count=10, wall=None):
     """Murs, toit et neige dans un repère où le faîtage suit x (de -L/2 à L/2), la façade à z = 0,
     l'arrière à z = -S. H : haut des murs, rh : hauteur du toit."""
     zr = -S / 2
@@ -332,7 +341,7 @@ def gable_shell(b, L, S, H, rh, ox=0.38, oz=0.42, chimney=None, icicle_count=10)
     ta = math.tan(a)
     # soubassement et murs (pignons compris)
     b.box((0, 0.21, zr), (L + 0.12, 0.42, S + 0.12), FOUND)
-    b.prism_x(-L / 2, L / 2, [(0.38, 0), (H, 0), (H + rh, zr), (H, -S), (0.38, -S)], WALL)
+    b.prism_x(-L / 2, L / 2, [(0.38, 0), (H, 0), (H + rh, zr), (H, -S), (0.38, -S)], wall or WALL)
     for sx in ((-1, 1) if not FAR else ()):
         for zz in (0.0, -S):
             b.box((sx * (L / 2 - 0.02), (0.4 + H) / 2, zz + (0.02 if zz == 0 else -0.02)), (0.16, H - 0.4, 0.16), TRIM)
@@ -669,10 +678,369 @@ def tombs():
     c.build("TombB")
 
 
+# ---------------------------------------------------------------- monuments : église, école, gare
+
+
+def placed(b, start, x, z, facing=0.0):
+    """Tourne (autour de y) puis déplace en (x, z) tout ce qui a été construit depuis start."""
+    cb, sb = math.cos(facing), math.sin(facing)
+    b.transform_since(start, lambda v: Vector((x + v.x * cb + v.z * sb, v.y, z - v.x * sb + v.z * cb)))
+
+
+def text_mesh(b, s, center, size, m, depth=0.02):
+    """Lettres en relief dans le plan (x, y), lisibles depuis +z."""
+    if FAR:
+        return
+    cu = bpy.data.curves.new("T", "FONT")
+    cu.body = s
+    cu.size = size
+    cu.align_x = "CENTER"
+    cu.align_y = "CENTER"
+    cu.extrude = depth
+    ob = bpy.data.objects.new("T", cu)
+    scene.collection.objects.link(ob)
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    start = len(b.verts)
+    mi = b.mat(m)
+    cx, cy, cz = center
+    for v in me.vertices:
+        b.verts.append(Vector((cx + v.co.x, cy + v.co.y, cz + v.co.z)))
+    for p in me.polygons:
+        b.faces.append(tuple(start + i for i in p.vertices))
+        b.mats.append(mi)
+    ev.to_mesh_clear()
+    bpy.data.objects.remove(ob)
+    bpy.data.curves.remove(cu)
+
+
+def disc(b, center, r, z0, z1, m, n=16):
+    cx, cy = center
+    b.prism_z(z0, z1, [(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n)) for i in range(n)], m)
+
+
+def clock(b, cx, cy, z, r):
+    """Horloge : cadran clair, cerclage, aiguilles (minuit moins dix : l'heure des courses de nuit)."""
+    if FAR:
+        return
+    disc(b, (cx, cy), r + 0.1, z, z + 0.06, METAL)
+    disc(b, (cx, cy), r, z + 0.06, z + 0.1, TRIM)
+    for i in range(12):
+        a = 2 * math.pi * i / 12
+        b.box((cx + math.cos(a) * r * 0.82, cy + math.sin(a) * r * 0.82, z + 0.11), (0.06, 0.06, 0.02), DARK)
+    for ang, ln, w in ((math.radians(90 - 360 * 11.83 / 12), 0.55, 0.07), (math.radians(90 - 300), 0.8, 0.045)):
+        dx, dy = math.cos(ang), math.sin(ang)
+        px, py = -dy * w / 2, dx * w / 2
+        b.prism_z(z + 0.12, z + 0.14, [(cx + px, cy + py), (cx - px, cy - py),
+                                        (cx + dx * r * ln - px, cy + dy * r * ln - py),
+                                        (cx + dx * r * ln + px, cy + dy * r * ln + py)], DARK)
+
+
+def lancet(b, x, yb, z, w, h, facing=0.0, glass=None, sill_snow=True):
+    """Fenêtre en arc brisé dans un mur de pierre : encadrement, vitrail en losanges de couleur."""
+    start = len(b.verts)
+    f = 0.16
+    ah = w * 0.8                                          # hauteur de l'arc
+    glass = glass or STAINED
+    for sx in (-1, 1):
+        b.box((sx * (w + f) / 2, yb + h / 2, 0.06), (f, h, 0.16), TRIM)
+    b.prism_z(-0.02, 0.14, [(-(w / 2 + f), yb + h), (w / 2 + f, yb + h), (0, yb + h + ah + f * 1.3)], TRIM)
+    b.box((0, yb - 0.08, 0.1), (w + 0.44, 0.16, 0.26), TRIM)
+    if sill_snow:
+        b.box((0, yb + 0.02, 0.12), (w + 0.36, 0.06, 0.22), SNOW)
+    if not FAR:
+        b.box((0, yb + h / 2, 0.02), (w, h, 0.04), DARK)            # plombs (derrière les verres)
+        rows = max(2, int(h / 0.42))
+        ph = h / rows
+        for r in range(rows):
+            for c in range(2):
+                m = glass[(r + c * 3) % len(glass)]
+                b.box(((c - 0.5) * w / 2, yb + (r + 0.5) * ph, 0.05), (w / 2 - 0.05, ph - 0.05, 0.03), m)
+    b.prism_z(0.145, 0.17, [(-w / 2 + 0.04, yb + h + 0.03), (w / 2 - 0.04, yb + h + 0.03), (0, yb + h + ah - 0.06)],
+              glass[2 % len(glass)])
+    placed(b, start, x, z, facing)
+
+
+def rose(b, cx, cy, z, r):
+    """Rosace : huit pétales de verre autour d'un cœur doré, dans un anneau de pierre."""
+    disc(b, (cx, cy), r + 0.22, z - 0.02, z + 0.08, TRIM, 20)
+    if FAR:
+        return
+    disc(b, (cx, cy), r * 0.3, z + 0.08, z + 0.12, STAINED[2], 10)
+    for i in range(8):
+        a0 = 2 * math.pi * (i + 0.06) / 8
+        a1 = 2 * math.pi * (i + 0.94) / 8
+        pts = [(cx + math.cos(a) * rr, cy + math.sin(a) * rr) for a, rr in
+               ((a0, r * 0.36), (a0, r), (a1, r), (a1, r * 0.36))]
+        b.prism_z(z + 0.08, z + 0.11, pts, STAINED[(0, 1, 0, 3)[i % 4]])
+
+
+def church():
+    """Église Sainte-Claire : nef en pierre à toit raide, clocher-porche à flèche, vitraux éclairés."""
+    b = Builder()
+    W, D, H, rh = 8.0, 13.0, 6.4, 4.8
+    start = len(b.verts)
+    gable_shell(b, D, W, H, rh, ox=0.5, oz=0.45, icicle_count=16, wall=STONE)
+    b.transform_since(start, lambda v: Vector((v.z + W / 2, v.y, -v.x - D / 2)))
+    # contreforts et vitraux le long de la nef
+    for sx in (-1, 1):
+        for z in (-3.0, -6.3, -9.6, -12.6):
+            b.box((sx * (W / 2 + 0.3), 2.4, z), (0.6, 4.8, 0.75), STONE)
+            b.box((sx * (W / 2 + 0.2), 5.0, z), (0.42, 0.9, 0.75), STONE)
+            b.box((sx * (W / 2 + 0.3), 4.86, z), (0.66, 0.12, 0.8), SNOW, rot_x=0.0)
+            b.box((sx * (W / 2 + 0.22), 5.5, z), (0.46, 0.1, 0.8), SNOW)
+        for z in (-4.65, -7.95, -11.1):
+            lancet(b, sx * W / 2, 2.0, z, 1.0, 2.6, sx * math.pi / 2)
+    # chevet : un vitrail
+    lancet(b, 0.0, 2.2, -D, 1.2, 3.0, math.pi)
+    # façade de part et d'autre du clocher
+    for sx in (-1, 1):
+        lancet(b, sx * 2.95, 2.4, 0.0, 0.62, 2.2, sill_snow=True)
+    # clocher-porche
+    T, TH, tz = 3.6, 14.0, -0.9
+    zf = tz + T / 2                                        # face avant du clocher
+    b.box((0, 0.25, tz), (T + 0.3, 0.5, T + 0.3), FOUND)
+    b.box((0, TH / 2, tz), (T, TH, T), STONE)
+    for y in (6.9, 10.2):                                  # bandeaux
+        b.box((0, y, tz), (T + 0.16, 0.22, T + 0.16), TRIM)
+        b.box((0, y + 0.14, tz), (T + 0.2, 0.06, T + 0.2), SNOW)
+    for sx in (-1, 1):                                     # chaînes d'angle
+        for sz in (-1, 1):
+            b.box((sx * (T / 2 - 0.05), TH / 2, tz + sz * (T / 2 - 0.05)), (0.2, TH, 0.2), TRIM)
+    # porte en arc brisé, marches enneigées
+    if not FAR:
+        b.box((0, 1.75, zf + 0.03), (1.7, 3.0, 0.06), DOOR)
+        b.prism_z(zf + 0.0, zf + 0.06, [(-0.85, 3.25), (0.85, 3.25), (0, 4.35)], DOOR)
+        b.box((0, 1.75, zf + 0.07), (0.05, 3.0, 0.03), DARK)
+        for sx in (-1, 1):
+            b.box((sx * 0.3, 1.6, zf + 0.09), (0.06, 0.06, 0.06), METAL)
+            b.box((sx * 1.0, 2.0, zf + 0.08), (0.24, 3.5, 0.16), TRIM)
+        b.prism_z(zf - 0.02, zf + 0.12, [(-1.12, 3.6), (1.12, 3.6), (0, 4.95)], TRIM)
+        b.prism_z(zf + 0.0, zf + 0.13, [(-0.88, 3.6), (0.88, 3.6), (0, 4.6)], DOOR)
+    b.box((0, 0.35, zf + 0.6), (2.6, 0.2, 1.2), FOUND)
+    b.box((0, 0.15, zf + 1.4), (2.6, 0.2, 0.6), FOUND)
+    b.box((0, 0.47, zf + 0.58), (2.5, 0.05, 1.1), SNOW)
+    b.box((0, 0.27, zf + 1.42), (2.5, 0.05, 0.5), SNOW)
+    for sx in (-1, 1):                                     # lanternes de part et d'autre de la porte
+        b.box((sx * 1.45, 2.6, zf + 0.12), (0.22, 0.36, 0.22), PORCH)
+        b.box((sx * 1.45, 2.82, zf + 0.12), (0.32, 0.08, 0.32), POLE)
+        b.box((sx * 1.45, 2.32, zf + 0.06), (0.1, 0.2, 0.14), POLE)
+        b.marker("Porch", (sx * 1.45, 2.6, zf + 0.6))
+    rose(b, 0.0, 5.85, zf, 0.6)
+    clock(b, 0.0, 8.55, zf, 0.7)
+    # beffroi : deux baies à abat-son sur chaque face
+    for k in range(4):
+        fa = k * math.pi / 2
+        for dx in (-0.6, 0.6):
+            start = len(b.verts)
+            lancet(b, dx, 10.8, 0.0, 0.5, 1.6, 0.0, glass=[DARK], sill_snow=True)
+            if not FAR:
+                for j in range(5):
+                    b.box((dx, 11.0 + j * 0.3, 0.08), (0.5, 0.05, 0.05), WOOD, rot_x=0.5)
+            placed(b, start, 0.0, 0.0, fa)
+            # le repère du clocher : centre (0, tz), face à T/2
+            cb, sb = math.cos(fa), math.sin(fa)
+            b.transform_since(start, lambda v, cb=cb, sb=sb: Vector((v.x + sb * T / 2, v.y, v.z + tz + cb * T / 2)))
+    # corniche, pinacles et flèche
+    b.box((0, TH + 0.12, tz), (T + 0.4, 0.24, T + 0.4), TRIM)
+    b.box((0, TH + 0.28, tz), (T + 0.36, 0.1, T + 0.36), SNOW)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            px, pz = sx * (T / 2 - 0.05), tz + sz * (T / 2 - 0.05)
+            ring = [(px + 0.26 * math.cos(a), TH + 0.3, pz + 0.26 * math.sin(a)) for a in (i * math.pi / 2 + math.pi / 4 for i in range(4))]
+            b.fan(ring, (px, TH + 1.6, pz), STONE)
+    n = 8
+    ring = [(2.0 * math.cos(2 * math.pi * i / n + math.pi / 8), TH + 0.3, tz + 2.0 * math.sin(2 * math.pi * i / n + math.pi / 8)) for i in range(n)]
+    apex_y = TH + 8.5
+    b.fan(ring, (0, apex_y, tz), ROOF, base=False)
+    # neige accrochée au bas de la flèche
+    lo = [(2.06 * math.cos(2 * math.pi * i / n + math.pi / 8), TH + 0.34, tz + 2.06 * math.sin(2 * math.pi * i / n + math.pi / 8)) for i in range(n)]
+    hi_k = 0.84
+    hi = [(2.06 * hi_k * math.cos(2 * math.pi * i / n + math.pi / 8), TH + 0.34 + 8.2 * (1 - hi_k) + 0.05, tz + 2.06 * hi_k * math.sin(2 * math.pi * i / n + math.pi / 8)) for i in range(n)]
+    b.add_rings([lo, hi], SNOW, cap_start=False, cap_end=False)
+    # croix
+    b.box((0, apex_y + 0.7, tz), (0.1, 1.5, 0.1), METAL)
+    b.box((0, apex_y + 1.0, tz), (0.7, 0.1, 0.1), METAL)
+    b.marker("Door", (0, 0, zf + 0.6))
+    b.marker("Col", (0, H / 2, -D / 2), 0, (W + 1.2, H, D))
+    b.marker("Col", (0, TH / 2, tz), 0, (T, TH, T))
+    return b.build("Church", smooth_angle=30)
+
+
+def school():
+    """École Jules-Ferry : brique et pierre, avant-corps à fronton et horloge, clocheton, préau vitré."""
+    b = Builder()
+    L, S, H, rh = 11.6, 8.0, 7.0, 2.6
+    gable_shell(b, L, S, H, rh, ox=0.45, oz=0.5, chimney=(-3.8, -5.6), icicle_count=18, wall=BRICK)
+    # bandeau entre les étages, soubassement de pierre
+    b.box((0, 3.55, 0.03), (L + 0.06, 0.22, 0.12), TRIM)
+    b.box((0, 0.21, -S / 2), (L + 0.2, 0.42, S + 0.2), STONE)
+    for sx in (-1, 1):
+        b.box((sx * (L / 2 + 0.12), (H + 0.1) / 2, 0.22), (0.09, H - 0.1, 0.09), METAL)
+        for x in (sx * 3.0, sx * 4.7):                            # fenêtres hautes, sans volets
+            for y in (1.95, 5.15):
+                window(b, x, y, 0.0, shutters=False, scale=1.15)
+        for z in (-2.2, -5.8):
+            for y in (1.95, 5.15):
+                window(b, sx * L / 2, y, z, sx * math.pi / 2, shutters=False, scale=1.15)
+    # avant-corps central en saillie, chaînes de pierre, fronton
+    zf = 0.5
+    b.box((0, H / 2, zf / 2 - 0.02), (4.0, H, zf + 0.04), BRICK)
+    for sx in (-1, 1):
+        b.box((sx * 2.02, H / 2, zf / 2), (0.24, H, zf + 0.1), TRIM)
+    b.box((0, 3.55, zf + 0.03), (4.1, 0.22, 0.12), TRIM)
+    b.box((0, H + 0.05, zf / 2), (4.5, 0.2, zf + 0.5), TRIM)
+    b.prism_z(-1.2, zf + 0.04, [(-2.25, H + 0.15), (2.25, H + 0.15), (0, H + 1.75)], STONE)
+    pa = math.atan2(1.6, 2.25)
+    for sx in (-1, 1):
+        cx, cy = sx * 1.12, H + 0.95
+        b.box((cx, cy + 0.1, zf / 2 - 0.3), (2.85, 0.16, zf + 1.4), TRIM, rot_x=0.0)
+        b.transform_since(len(b.verts) - 8, lambda v, sx=sx, cx=cx, cy=cy: Vector(
+            (cx + (v.x - cx) * math.cos(-sx * pa) - (v.y - cy) * math.sin(-sx * pa),
+             cy + (v.x - cx) * math.sin(-sx * pa) + (v.y - cy) * math.cos(-sx * pa), v.z)))
+        b.box((cx, cy + 0.28, zf / 2 - 0.3), (2.8, 0.18, zf + 1.3), SNOW)
+        b.transform_since(len(b.verts) - 8, lambda v, sx=sx, cx=cx, cy=cy: Vector(
+            (cx + (v.x - cx) * math.cos(-sx * pa) - (v.y - cy) * math.sin(-sx * pa),
+             cy + (v.x - cx) * math.sin(-sx * pa) + (v.y - cy) * math.cos(-sx * pa), v.z)))
+    clock(b, 0.0, H + 0.72, zf + 0.04, 0.42)
+    window(b, 0.0, 5.15, zf, shutters=False, scale=1.15)
+    # porte à deux battants sous une marquise
+    door(b, 0.0, porch_lamp=False, z0=zf)
+    b.box((0, 2.75, zf + 0.06), (2.4, 0.35, 0.1), SIGN)
+    text_mesh(b, "ÉCOLE", (0, 2.75, zf + 0.11), 0.3, LETTER)
+    text_mesh(b, "ÉCOLE PUBLIQUE  JULES-FERRY", (0, 3.92, zf + 0.06), 0.24, TRIM, depth=0.015)
+    b.box((0, 3.3, zf + 0.9), (3.0, 0.1, 1.8), METAL, rot_x=-0.12)
+    b.box((0, 3.42, zf + 0.9), (2.9, 0.14, 1.7), SNOW, rot_x=-0.12)
+    icicles(b, -1.4, 1.4, 3.1, zf + 1.75, 7)
+    for sx in (-1, 1):
+        b.tube([Vector((sx * 1.35, 3.3, zf + 0.05)), Vector((sx * 1.35, 2.7, zf + 0.05)), Vector((sx * 1.35, 3.25, zf + 1.6))],
+               [0.03, 0.03, 0.03], METAL, segs=5)
+        b.box((sx * 1.2, 2.6, zf + 0.15), (0.2, 0.3, 0.16), PORCH)
+        b.marker("Porch", (sx * 1.2, 2.6, zf + 0.6))
+    # clocheton sur le faîtage
+    ry = H + rh + 0.1
+    cz = -S / 2
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.box((sx * 0.42, ry + 0.6, cz + sz * 0.42), (0.1, 1.2, 0.1), TRIM)
+    b.box((0, ry + 0.1, cz), (1.1, 0.2, 1.1), TRIM)
+    b.loft_z([(cz - 0.15, 0, ry + 0.75, 0.22, 0.25, 2.2, None), (cz + 0.15, 0, ry + 0.75, 0.22, 0.25, 2.2, None)], METAL, segs=8)
+    ring = [(0.75 * math.cos(a), ry + 1.25, cz + 0.75 * math.sin(a)) for a in (i * math.pi / 2 + math.pi / 4 for i in range(4))]
+    b.fan(ring, (0, ry + 2.3, cz), ROOF)
+    ring = [(0.6 * math.cos(a), ry + 1.45, cz + 0.6 * math.sin(a)) for a in (i * math.pi / 2 + math.pi / 4 for i in range(4))]
+    b.fan(ring, (0, ry + 2.15, cz), SNOW)
+    b.box((0, ry + 2.6, cz), (0.05, 0.7, 0.05), METAL)
+    # mât de drapeau (sans drapeau la nuit)
+    b.tube([Vector((4.9, 0.0, 2.6)), Vector((4.9, 7.5, 2.6))], [0.06, 0.04], METAL, segs=6)
+    b.box((4.9, 0.15, 2.6), (0.5, 0.3, 0.5), STONE)
+    b.box((4.9, 0.33, 2.6), (0.46, 0.06, 0.46), SNOW)
+    b.marker("Col", (0, H / 2, -S / 2), 0, (L, H, S))
+    return b.build("School", smooth_angle=30)
+
+
+def station():
+    """Halte du Nord : petit bâtiment de bois, quai enneigé sous une marquise, voie ferrée derrière."""
+    b = Builder()
+    L, S, H, rh = 7.4, 5.0, 3.5, 2.3
+    gable_shell(b, L, S, H, rh, ox=0.5, oz=0.5, chimney=(2.0, -3.4), icicle_count=10)
+    downspouts(b, L, H)
+    door(b, -1.4, porch_lamp=True)
+    window(b, 1.5, 1.9, 0.0)
+    window(b, -3.0, 1.9, 0.0, shutters=False)
+    for sx in (-1, 1):
+        window(b, sx * L / 2, 1.9, -S / 2, sx * math.pi / 2, shutters=False)
+    window(b, -1.6, 1.9, -S, math.pi, shutters=False)
+    window(b, 1.6, 1.9, -S, math.pi, shutters=False)
+    # panneau du nom sur deux poteaux, devant (l'avant-toit cacherait une enseigne sur la façade)
+    for sx in (-1, 1):
+        b.box((2.6 + sx * 1.25, 1.1, 2.4), (0.1, 2.2, 0.1), POLE)
+    b.box((2.6, 2.0, 2.4), (2.9, 0.5, 0.08), SIGN)
+    text_mesh(b, "HALTE DU NORD", (2.6, 2.0, 2.45), 0.3, LETTER)
+    b.box((2.6, 2.29, 2.4), (2.9, 0.08, 0.14), SNOW)
+    # horloge sur le pignon
+    start = len(b.verts)
+    clock(b, 0.0, 4.25, 0.0, 0.45)
+    placed(b, start, L / 2, -S / 2, math.pi / 2)
+    # quai de pierre, recouvert de neige, bord peint
+    pz0, pz1 = -S, -S - 4.2
+    b.box((0, 0.42, (pz0 + pz1) / 2), (12.0, 0.84, pz0 - pz1), STONE)
+    b.box((0, 0.88, (pz0 + pz1) / 2 + 0.15), (11.9, 0.08, pz0 - pz1 - 0.3), SNOW)
+    b.box((0, 0.85, pz1 + 0.08), (12.0, 0.04, 0.16), TRIM)
+    # marquise sur poteaux de fonte, lambrequin en dents de scie
+    mz0, mz1, my = -S + 0.1, -S - 3.1, 3.2
+    for x in (-4.2, 0.0, 4.2):
+        b.tube([Vector((x, 0.88, mz1 + 0.35)), Vector((x, my, mz1 + 0.35))], [0.08, 0.07], POLE, segs=8)
+        b.tube([Vector((x, my - 0.6, mz1 + 0.35)), Vector((x, my - 0.05, mz1 + 1.0))], [0.04, 0.04], POLE, segs=5)
+    pa = math.atan2(0.35, mz0 - mz1)
+    b.box((0, my + 0.15, (mz0 + mz1) / 2), (11.0, 0.1, mz0 - mz1 + 0.3), METAL, rot_x=-pa)
+    b.box((0, my + 0.36, (mz0 + mz1) / 2), (10.9, 0.3, mz0 - mz1 + 0.2), SNOW, rot_x=-pa)
+    if not FAR:
+        nteeth = 22
+        for i in range(nteeth):
+            x0 = -5.5 + 11.0 * i / nteeth
+            x1 = -5.5 + 11.0 * (i + 1) / nteeth
+            b.prism_z(mz1 - 0.16, mz1 - 0.12, [(x0, my + 0.05), (x1, my + 0.05), ((x0 + x1) / 2, my - 0.3)], TRIM)
+        icicles(b, -5.3, 5.3, my - 0.1, mz1 - 0.14, 14)
+    # banc et lampadaires du quai
+    b.box((-2.2, 1.35, pz0 - 0.8), (1.8, 0.08, 0.45), WOOD)
+    b.box((-2.2, 1.75, pz0 - 0.6), (1.8, 0.4, 0.06), WOOD)
+    b.box((-2.2, 1.42, pz0 - 0.8), (1.7, 0.06, 0.4), SNOW)
+    for sx in (-1, 1):
+        b.box((-2.2 + sx * 0.75, 1.1, pz0 - 0.8), (0.08, 0.45, 0.4), POLE)
+        px = sx * 5.4
+        b.tube([Vector((px, 0.88, pz1 + 0.6)), Vector((px, 3.6, pz1 + 0.6))], [0.07, 0.05], POLE, segs=6)
+        b.box((px, 3.7, pz1 + 0.6), (0.3, 0.4, 0.3), PORCH)
+        b.box((px, 3.95, pz1 + 0.6), (0.42, 0.1, 0.42), POLE)
+        b.box((px, 4.03, pz1 + 0.6), (0.38, 0.08, 0.38), SNOW)
+        b.marker("Porch", (px, 3.5, pz1 + 0.6))
+    # panneau de quai
+    for sx in (-1, 1):
+        b.box((sx * 1.3, 1.9, pz1 + 0.5), (0.08, 2.1, 0.08), POLE)
+    b.box((0, 2.75, pz1 + 0.5), (2.9, 0.42, 0.06), SIGN)
+    text_mesh(b, "HALTE DU NORD", (0, 2.75, pz1 + 0.54), 0.24, LETTER)
+    b.box((0, 3.0, pz1 + 0.5), (2.9, 0.06, 0.1), SNOW)
+    # voie : traverses sous la neige, rails qui affleurent
+    rz = (pz1 - 1.6, pz1 - 1.6 - 1.435)
+    b.box((0, 0.08, (rz[0] + rz[1]) / 2), (12.4, 0.16, 3.2), SNOW)
+    if not FAR:
+        for i in range(21):
+            b.box((-6.0 + i * 0.6, 0.15, (rz[0] + rz[1]) / 2), (0.24, 0.06, 2.4), WOOD)
+    for z in rz:
+        b.box((0, 0.22, z), (12.4, 0.13, 0.08), METAL)
+    b.marker("Col", (0, H / 2, -S / 2), 0, (L, H, S))
+    b.marker("Col", (0, 0.42, (pz0 + pz1) / 2), 0, (12.0, 0.84, pz0 - pz1))
+    return b.build("Station", smooth_angle=30)
+
+
+def stone_wall():
+    """Muret de pierre chapeauté de neige (4 m le long de x), pour l'église et l'école."""
+    b = Builder()
+    b.box((0, 0.42, 0), (4.0, 0.84, 0.45), STONE)
+    b.box((0, 0.9, 0), (4.0, 0.12, 0.55), TRIM)
+    b.box((0, 1.0, 0), (4.0, 0.1, 0.5), SNOW)
+    b.tube([Vector((-2.0, 1.02, 0)), Vector((2.0, 1.02, 0))], [0.18, 0.18], SNOW, ref=Vector((0, 1, 0)), segs=6)
+    return b.build("StoneWall")
+
+
+def railing():
+    """Grille de fer sur muret (4 m le long de x), pour l'école."""
+    b = Builder()
+    b.box((0, 0.3, 0), (4.0, 0.6, 0.4), STONE)
+    b.box((0, 0.64, 0), (4.0, 0.08, 0.44), SNOW)
+    b.box((0, 1.6, 0), (4.0, 0.05, 0.05), METAL)
+    b.box((0, 0.75, 0), (4.0, 0.05, 0.05), METAL)
+    for i in range(20):
+        x = -1.9 + i * 0.2
+        b.box((x, 1.2, 0), (0.03, 1.1, 0.03), METAL)
+        b.fan([(x - 0.04, 1.75, -0.04), (x + 0.04, 1.75, -0.04), (x + 0.04, 1.75, 0.04), (x - 0.04, 1.75, 0.04)], (x, 1.88, 0), METAL)
+    return b.build("Railing")
+
+
 objs = [house_a("HouseA"), house_a("HouseA_m", True), house_b("HouseB"), house_b("HouseB_m", True),
         house_c("HouseC"), house_c("HouseC_m", True), house_d("HouseD"), house_d("HouseD_m", True),
         garage("Garage"), streetlamp(), pine("PineA", 4, 1), pine("PineB", 5, 2), dead_tree(), hedge(), fence(),
-        mailbox(), snowbank(), parked_car()]
+        mailbox(), snowbank(), parked_car(), church(), school(), station(), stone_wall(), railing()]
 tombs()
 FAR = True
 objs += [house_a("HouseA_far"), house_a("HouseA_m_far", True), house_b("HouseB_far"), house_b("HouseB_m_far", True),
@@ -732,6 +1100,27 @@ if PREVIEW_DIR:
                               ("maisons_a_b", (-10, 3.5, 13), (-10, 3, 0), 30),
                               ("maisons_c_d", (10, 3.5, 13), (10, 3, 0), 30),
                               ("rue", (-6, 1.7, 12), (-2, 1.5, 0), 35)):
+        cam.data.lens = lens
+        cam.location = G(*pos)
+        cam.rotation_mode = "QUATERNION"
+        cam.rotation_quaternion = (G(*at) - cam.location).to_track_quat("-Z", "Y")
+        scene.render.filepath = os.path.join(PREVIEW_DIR, "kit_" + nm + ".png")
+        bpy.ops.render.render(write_still=True)
+        print("RENDERED", scene.render.filepath)
+    # monuments
+    mon = {"Church": (-15, 0), "School": (0, 0), "Station": (15, 0), "StoneWall": (-15, 5.5), "Railing": (0, 6.5)}
+    for o in list(scene.objects):
+        if o.parent is None and o.type == "MESH" and o.name != "ground":
+            o.hide_render = o.name not in mon
+            if o.name in mon:
+                x, z = mon[o.name]
+                o.location = G(x, 0, z)
+                o.rotation_euler = (0, 0, 0)
+    for nm, pos, at, lens in (("monuments", (0, 12, 40), (0, 5, 0), 26),
+                              ("eglise", (-6, 5, 16), (-15, 6, -4), 28),
+                              ("ecole", (4, 3, 15), (0, 4, 0), 30),
+                              ("gare", (22, 6, 9), (15, 1.5, -5), 28),
+                              ("eglise_cote", (-26, 4, -3), (-15, 3, -7), 30)):
         cam.data.lens = lens
         cam.location = G(*pos)
         cam.rotation_mode = "QUATERNION"

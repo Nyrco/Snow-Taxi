@@ -69,7 +69,7 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Garé moteur coupé, tout se recouvre peu à peu (environ 40 s pour tout boucher). Moteur coupé, les phares sont éteints.
 - Moteur allumé, le capot chaud fait fondre la neige. Au-dessus de ~30 km/h, le vent de la course dégage le capot et les vitres latérales.
 - Les essuie-glaces (moteur allumé uniquement), modernes et en tandem, balaient deux grands arcs qui se chevauchent : la neige part au passage du balai et reste dans les coins (`windshield_flakes.gd`).
-- Même en roulant, des flocons isolés se posent sur le pare-brise (plus vite à grande vitesse), puis fondent petit à petit en gouttes ; le chauffage accélère la fonte, un coup d'essuie-glace les efface d'un coup.
+- Même en roulant, des flocons isolés se posent sur le pare-brise (plus vite à grande vitesse), restent blancs plusieurs secondes (5 à 9 s de vie à 50 km/h, plus d'une minute à l'arrêt), puis fondent en gouttes ; le chauffage accélère la fonte, un coup d'essuie-glace les efface d'un coup.
 - De près, les flocons qui tombent ne sont plus des disques : amas duveteux, étoiles à branches inégales, plaquettes, qui tournoient ; tout contre la caméra ils deviennent flous.
 - Réglages : `scripts/snow_cover.gd` (vitesses d'accumulation), `scripts/weather.gd` (vent).
 
@@ -101,6 +101,10 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
   appui enneigé, croisillons et volets, porte et marches, lampe de porche. Chacun existe aussi en version lointaine (LOD).
   Garage, lampadaire à crosse, deux sapins à étages enneigés, arbre mort, haie, palissade, boîte aux lettres, congère du
   chasse-neige, voiture garée sous la neige, tombes.
+- Monuments : **église Sainte-Claire** (nef de pierre à contreforts, clocher-porche avec horloge, rosace, beffroi et
+  flèche, vitraux éclairés de l'intérieur, muret enneigé), **école Jules-Ferry** (brique et pierre, avant-corps à fronton
+  et horloge, clocheton, marquise, enseigne « ÉCOLE », grille sur muret, mât) et **Halte du Nord** (petite gare de bois,
+  quai enneigé sous marquise à lambrequin, lampadaires de quai, banc, panneaux, voie ferrée). Vues : `tests/screenshot_monuments.gd`.
 - Les petites pièces partagent un seul matériau à couleurs de sommets ; le jeu remplace par nom le bardage (`Wall`,
   `shaders/siding.gdshader`, 6 teintes), la neige (`Snow`), portes et volets (palettes), peinture des voitures.
 - Neige et chaussée : `shaders/snow_ground.gdshader` (diffus enveloppant, reflet doux vers les lampadaires, paillettes

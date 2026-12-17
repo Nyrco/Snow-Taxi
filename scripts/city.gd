@@ -236,6 +236,11 @@ func _mat(key: String) -> Material:
 		"porch_off":
 			m.albedo_color = Color(0.35, 0.3, 0.22)
 			m.roughness = 0.3
+		"stained_R", "stained_B", "stained_Y", "stained_G":
+			# vitraux éclairés de l'intérieur (cierges) : verre coloré qui luit dans la nuit
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = {"stained_R": Color(0.7, 0.12, 0.08), "stained_B": Color(0.12, 0.2, 0.65),
+				"stained_Y": Color(0.95, 0.62, 0.22), "stained_G": Color(0.15, 0.5, 0.25)}[key]
 		"cross_red":
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_color = Color(1.0, 0.15, 0.1)
@@ -422,16 +427,7 @@ func _house(parent: Node3D, frame: Transform3D, lot_w: float, lit: Array[Transfo
 			dark.append(wt)
 	if porch_lit:
 		for t in _marks(piece, "Porch"):
-			var porch := OmniLight3D.new()
-			porch.position = xf * t.origin
-			porch.light_color = Color(1.0, 0.6, 0.3)
-			porch.light_energy = 1.6
-			porch.omni_range = 5.5
-			porch.light_volumetric_fog_energy = 0.5
-			porch.distance_fade_enabled = true
-			porch.distance_fade_begin = 40.0 if Atmosphere.lite() else 70.0
-			porch.distance_fade_length = 10.0 if Atmosphere.lite() else 15.0
-			parent.add_child(porch)
+			_porch_light(parent, xf * t.origin)
 	var door_x := shift + _marks(piece, "Door")[0].origin.x
 	var gaps := [[door_x, 0.75]]
 	_lbox(parent, frame, Vector3(door_x, 0.152, (front + 1.2) * 0.5), Vector3(1.3, 0.01, -(front + 1.2)), _mat("path"))
@@ -466,6 +462,18 @@ func _house(parent: Node3D, frame: Transform3D, lot_w: float, lit: Array[Transfo
 		var clear := absf(tx - door_x) > 2.5 and (not garage or absf(tx - gx) > 3.5) and absf(tx - shift) > w * 0.5 + 1.0
 		if clear:
 			_pine(parent, frame * Vector3(tx, 0, -3.2), rng.randf_range(3.5, 6.5))
+
+func _porch_light(parent: Node3D, pos: Vector3, energy := 1.6, range_m := 5.5) -> void:
+	var porch := OmniLight3D.new()
+	porch.position = pos
+	porch.light_color = Color(1.0, 0.6, 0.3)
+	porch.light_energy = energy
+	porch.omni_range = range_m
+	porch.light_volumetric_fog_energy = 0.5
+	porch.distance_fade_enabled = true
+	porch.distance_fade_begin = 40.0 if Atmosphere.lite() else 70.0
+	porch.distance_fade_length = 10.0 if Atmosphere.lite() else 15.0
+	parent.add_child(porch)
 
 ## Intervalles de [a, b] privés des trous [centre, demi-largeur].
 static func _segments(a: float, b: float, gaps: Array) -> Array:
@@ -539,40 +547,8 @@ func _bridge(parent: Node3D, frame: Transform3D) -> void:
 func _landmark(parent: Node3D, frame: Transform3D, kind: String, lit: Array[Transform3D], dark: Array[Transform3D]) -> void:
 	var front := -4.0
 	match kind:
-		"church":
-			_lbox(parent, frame, Vector3(0, 3.5, front - 7.0), Vector3(8.0, 7.0, 14.0), _mat("stone"), true)
-			var roof := MeshInstance3D.new()
-			var pm := PrismMesh.new()
-			pm.size = Vector3(8.8, 3.5, 14.4)
-			roof.mesh = pm
-			roof.material_override = _mat("roof")
-			roof.transform = frame * Transform3D(Basis.IDENTITY, Vector3(0, 8.75, front - 7.0))
-			parent.add_child(roof)
-			_lbox(parent, frame, Vector3(0, 7.0, front - 0.5), Vector3(3.2, 14.0, 3.2), _mat("stone"), true)
-			var spire := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.0
-			cm.bottom_radius = 2.3
-			cm.height = 6.0
-			cm.radial_segments = 4
-			spire.mesh = cm
-			spire.material_override = _mat("roof")
-			spire.transform = frame * Transform3D(Basis(Vector3.UP, PI * 0.25), Vector3(0, 17.0, front - 0.5))
-			parent.add_child(spire)
-			_lbox(parent, frame, Vector3(0, 1.5, front + 1.12), Vector3(1.6, 3.0, 0.1), _mat("door"))
-		"school":
-			_lbox(parent, frame, Vector3(0, 2.2, front - 4.5), Vector3(12.0, 4.4, 9.0), _mat("wall1"), true)
-			_lbox(parent, frame, Vector3(0, 4.5, front - 4.5), Vector3(12.4, 0.2, 9.4), _mat("snow"))
-			for x in [-4.5, -1.5, 1.5, 4.5]:
-				_window(frame, Vector3(x, 2.4, front + 0.03), 0.0, lit, dark, 0.0)
-			_lbox(parent, frame, Vector3(0, 1.1, front + 0.04), Vector3(1.8, 2.2, 0.08), _mat("door"))
-		"station":
-			_lbox(parent, frame, Vector3(0, 0.4, front - 4.0), Vector3(12.0, 0.8, 5.0), _mat("stone"), true)
-			for x in [-5.0, 5.0]:
-				_lbox(parent, frame, Vector3(x, 2.0, front - 4.0), Vector3(0.2, 2.4, 0.2), _mat("pole"))
-			_lbox(parent, frame, Vector3(0, 3.3, front - 4.0), Vector3(12.0, 0.2, 4.0), _mat("snow"))
-			_lbox(parent, frame, Vector3(0, 0.2, front - 9.0), Vector3(12.0, 0.15, 0.3), _mat("pole"))
-			_lbox(parent, frame, Vector3(0, 0.2, front - 10.5), Vector3(12.0, 0.15, 0.3), _mat("pole"))
+		"church", "school", "station":
+			_monument(parent, frame, kind, lit, dark)
 		"depot":
 			_lbox(parent, frame, Vector3(0, 2.6, front - 6.0), Vector3(12.0, 5.2, 12.0), _mat("wall4"), true)
 			_lbox(parent, frame, Vector3(0, 5.3, front - 6.0), Vector3(12.4, 0.2, 12.4), _mat("snow"))
@@ -589,6 +565,46 @@ func _landmark(parent: Node3D, frame: Transform3D, kind: String, lit: Array[Tran
 				var cross := _mat("cross_red" if kind == "clinic" else "cross_green")
 				_lbox(parent, frame, Vector3(3.5, 3.6, front + 0.15), Vector3(1.0, 0.3, 0.1), cross)
 				_lbox(parent, frame, Vector3(3.5, 3.6, front + 0.15), Vector3(0.3, 1.0, 0.1), cross)
+
+## Église, école et gare du kit Blender, avec leur clôture, leurs lumières et l'allée jusqu'au trottoir.
+func _monument(parent: Node3D, frame: Transform3D, kind: String, lit: Array[Transform3D], dark: Array[Transform3D]) -> void:
+	var piece: String = {"church": "Church", "school": "School", "station": "Station"}[kind]
+	var front: float = {"church": -5.6, "school": -6.0, "station": -4.2}[kind]
+	var xf := frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, front))
+	var over := {"PorchLamp": _mat("porch"), "Wall": _mat("wall3")}
+	for k in ["R", "B", "Y", "G"]:
+		over["Stained" + k] = _mat("stained_" + k)
+	_place(parent, piece, xf, over)
+	var lit_chance: float = {"church": 0.0, "school": 0.1, "station": 0.6}[kind]
+	for t in _marks(piece, "Win"):
+		if rng.randf() < lit_chance:
+			lit.append(xf * t)
+		else:
+			dark.append(xf * t)
+	for t in _marks(piece, "Porch"):
+		_porch_light(parent, xf * t.origin, 1.4, 5.0)
+	var door: Vector3 = _marks(piece, "Door")[0].origin
+	var door_z := front + door.z
+	_lbox(parent, frame, Vector3(door.x, 0.152, door_z * 0.5), Vector3(2.0, 0.01, -door_z), _mat("path"))
+	# muret (église), grille (école), rien devant la gare ; congère du chasse-neige
+	var half := 6.0
+	for seg in _segments(-half, half, [[door.x, 1.3]]):
+		var a: float = seg[0]
+		var b: float = seg[1]
+		var length := b - a
+		var mid := (a + b) * 0.5
+		if kind != "station":
+			_place(parent, "StoneWall" if kind == "church" else "Railing", frame * Transform3D(Basis.from_scale(Vector3(length / 4.0, 1, 1)), Vector3(mid, 0, -1.2)))
+			_collider(parent, frame * Transform3D(Basis.IDENTITY, Vector3(mid, 0.6, -1.2)), Vector3(length, 1.2, 0.5))
+		var bank := Basis.from_scale(Vector3((length - 0.4) / 6.0, rng.randf_range(0.8, 1.15), 1.0))
+		_place(parent, "Snowbank", frame * Transform3D(bank, Vector3(mid, 0.0, 0.45)))
+	if kind == "church":    # arbres morts devant, quelques tombes le long de la nef
+		for sx in [-1.0, 1.0]:
+			var tp := frame * Vector3(sx * 5.3, 0.1, -3.0)
+			_place(parent, "DeadTree", Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1.3, 1.3, 1.3)), tp))
+			for z in [-11.0, -14.0, -17.0]:
+				var b2 := frame.basis * Basis(Vector3.UP, rng.randf_range(-0.15, 0.15))
+				_place(parent, "TombB" if rng.randf() < 0.4 else "TombA", Transform3D(b2, frame * Vector3(sx * 5.4, 0.1, z)))
 
 func _build_cemetery(parent: Node3D, c: Vector3) -> void:
 	for side in [Vector3(0, 0, 19), Vector3(0, 0, -19)]:

@@ -49,6 +49,60 @@ float wiped_at(float t, float row) {
 	return texture(wipe_tex, vec2((floor(t * 63.0 + 0.5) + 0.5) / 64.0, (row + 0.5) / 2.0)).r;
 }
 
+// Une couche de flocons isolés : une case reçoit un flocon à chaque « période » (en heure neige),
+// qui reste blanc environ 60 % de sa vie puis fond en goutte. Renvoie l'opacité ; w = 1 neige, 0.6 goutte.
+float flake_layer(vec2 P, vec2 off, float salt, out float w) {
+	w = 0.0;
+	vec2 Ps = P + off;                  // repère de la couche (grille décalée)
+	vec2 cell = floor(Ps / CELL);
+	vec2 cid = cell + salt;
+	float h1 = hash12(cid);
+	float h2 = hash12(cid + 71.3);
+	float period = 7.0 + 5.0 * h1;
+	float k = floor(flake_clock / period + h2);
+	float spawn = (k - h2) * period;
+	float age = (flake_clock - spawn) / period;   // 0..1
+	vec2 ck = cid + k * vec2(17.31, 5.17);
+	float hk = hash12(ck);
+	float present = smoothstep(hk - 0.04, hk, flake_density);
+	vec2 center = (cell + 0.28 + 0.44 * vec2(hash12(ck + 3.7), hash12(ck + 9.1))) * CELL;
+	vec2 center_glass = center - off;   // pour savoir si un balai est passé dessus
+	float ta, tb;
+	if (sweep_inside(center_glass, pivot_a, blade_a, ta) > 0.0 && spawn < wiped_at(ta, 0.0)) {
+		present = 0.0;
+	}
+	if (sweep_inside(center_glass, pivot_b, blade_b, tb) > 0.0 && spawn < wiped_at(tb, 1.0)) {
+		present = 0.0;
+	}
+	if (present <= 0.0) {
+		return 0.0;
+	}
+	float hs = hash12(ck + 1.9);
+	// tailles variées : beaucoup de petits flocons, quelques gros amas
+	float rad = 0.0025 + 0.008 * hs * hs;
+	// fonte : blanc longtemps, puis le flocon rétrécit, devient une goutte et s'évapore
+	float solid_end = 0.6 - 0.35 * flake_melt;
+	float m = smoothstep(solid_end, 1.0, age);
+	vec2 d = Ps - center;
+	float r = length(d);
+	float ang = atan(d.y, d.x);
+	// contour duveteux irrégulier (cristaux emmêlés), propre à chaque flocon
+	float rough = 0.82 + 0.08 * sin(2.0 * ang + hs * 40.0) + 0.07 * sin(5.0 * ang + hs * 17.0)
+		+ 0.06 * sin(11.0 * ang + hs * 7.0);
+	float rs = rad * rough * (1.0 - 0.5 * m);
+	float body = 1.0 - smoothstep(rs * 0.45, rs, r);
+	float snow_a = body * (0.55 + 0.4 * body) * (1.0 - smoothstep(0.2, 0.6, m));
+	// en fondant : petite goutte transparente avec un reflet
+	float rd = rad * 0.6;
+	float glint = 1.0 - smoothstep(0.0, rd * 0.35, length(d - vec2(-0.3, 0.3) * rd));
+	float drop_a = ((1.0 - smoothstep(rd * 0.7, rd, r)) * 0.14 + glint * 0.45)
+		* smoothstep(0.15, 0.45, m) * (1.0 - smoothstep(0.75, 1.0, m));
+	float land = smoothstep(0.0, 0.006, age);
+	float fa = max(snow_a, drop_a) * present * land;
+	w = snow_a > drop_a ? 1.0 : 0.6;
+	return fa;
+}
+
 void fragment() {
 	vec2 P = vec2((UV.x - 0.5) * surface_size.x, (0.5 - UV.y) * surface_size.y);
 	float n = texture(noise_tex, UV * surface_size * 0.7).r;
@@ -74,52 +128,17 @@ void fragment() {
 	float flake_w = 0.0;   // > 0 : ce pixel est un flocon isolé (blanc, il capte la lumière de la rue)
 
 	if (use_flakes && flake_density > 0.001) {
-		vec2 cid = floor(P / CELL);
-		float h1 = hash12(cid);
-		float h2 = hash12(cid + 71.3);
-		float period = 3.0 + 3.0 * h1;
-		float k = floor(flake_clock / period + h2);
-		float spawn = (k - h2) * period;
-		float age = (flake_clock - spawn) / period;   // 0..1
-		vec2 ck = cid + k * vec2(17.31, 5.17);
-		float hk = hash12(ck);
-		float present = smoothstep(hk - 0.04, hk, flake_density);
-		vec2 center = (cid + 0.28 + 0.44 * vec2(hash12(ck + 3.7), hash12(ck + 9.1))) * CELL;
-		// balayé depuis qu'il s'est posé ?
-		float ta, tb;
-		if (sweep_inside(center, pivot_a, blade_a, ta) > 0.0 && spawn < wiped_at(ta, 0.0)) {
-			present = 0.0;
+		// deux couches décalées : plus de flocons à la fois, chacun reste longtemps sur la vitre
+		float w0, w1;
+		float f0 = flake_layer(P, vec2(0.0), 0.0, w0);
+		float f1 = flake_layer(P, vec2(CELL * 0.5), 41.7, w1);
+		if (f1 > f0) {
+			f0 = f1;
+			w0 = w1;
 		}
-		if (sweep_inside(center, pivot_b, blade_b, tb) > 0.0 && spawn < wiped_at(tb, 1.0)) {
-			present = 0.0;
-		}
-		if (present > 0.0) {
-			float hs = hash12(ck + 1.9);
-			// tailles variées : beaucoup de petits flocons, quelques gros amas
-			float rad = 0.0025 + 0.008 * hs * hs;
-			// fonte : le flocon reste blanc un moment, rétrécit, devient une goutte puis s'évapore
-			float solid_end = 0.5 - 0.3 * flake_melt;
-			float m = smoothstep(solid_end * 0.6, 1.0, age);
-			vec2 d = P - center;
-			float r = length(d);
-			float ang = atan(d.y, d.x);
-			// contour duveteux irrégulier (cristaux emmêlés), propre à chaque flocon
-			float rough = 0.82 + 0.08 * sin(2.0 * ang + hs * 40.0) + 0.07 * sin(5.0 * ang + hs * 17.0)
-				+ 0.06 * sin(11.0 * ang + hs * 7.0);
-			float rs = rad * rough * (1.0 - 0.5 * m);
-			float body = 1.0 - smoothstep(rs * 0.45, rs, r);
-			float snow_a = body * (0.55 + 0.4 * body) * (1.0 - smoothstep(0.25, 0.7, m));
-			// en fondant : petite goutte transparente avec un reflet
-			float rd = rad * 0.6;
-			float glint = 1.0 - smoothstep(0.0, rd * 0.35, length(d - vec2(-0.3, 0.3) * rd));
-			float drop_a = ((1.0 - smoothstep(rd * 0.7, rd, r)) * 0.14 + glint * 0.45)
-				* smoothstep(0.2, 0.5, m) * (1.0 - smoothstep(0.75, 1.0, m));
-			float land = smoothstep(0.0, 0.015, age);
-			float fa = max(snow_a, drop_a) * present * land;
-			if (fa > a) {
-				flake_w = snow_a > drop_a ? 1.0 : 0.6;
-				a = fa;
-			}
+		if (f0 > a) {
+			flake_w = w0;
+			a = f0;
 		}
 	}
 	if (a < 0.01) {

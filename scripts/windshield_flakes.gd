@@ -39,7 +39,7 @@ func update(delta: float, speed: float, wipers_on: bool, engine_on: bool, heater
 	var v := absf(speed)
 	if snowing:
 		clock += delta * (0.12 + v / 12.0)
-	var target := (0.16 + 0.5 * clampf(v / 15.0, 0.0, 1.0)) if snowing else 0.0
+	var target := (0.12 + 0.4 * clampf(v / 15.0, 0.0, 1.0)) if snowing else 0.0
 	density = move_toward(density, target, delta * 0.08)
 	melt = move_toward(melt, heater / 3.0 if engine_on else 0.0, delta * 0.2)
 	var prev := sweep
