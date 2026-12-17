@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1797506903|3448930';
+const CACHE_VERSION = '1797512323|4616085';
 /** @type {string} */
 const CACHE_PREFIX = 'Snow Taxi-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
