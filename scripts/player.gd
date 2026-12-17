@@ -5,7 +5,7 @@ extends CharacterBody3D
 ## temps écoulé : seek() permet de les figer à un instant précis (captures d'écran).
 
 const DoorRules = preload("res://scripts/door_rules.gd")
-const DriverModel = preload("res://models/driver.glb")   # jambes, mains, manche (tools/blender/build_driver.py)
+const DriverModel = preload("res://models/driver.glb")   # jambes, mains, manche (tools/sculta/driver.sculta)
 
 signal entered_car
 signal exited_car
@@ -45,7 +45,7 @@ var _seq_time := 0.0
 var _seq_len := 0.0
 var _seq_done: Callable
 var _car: Node3D
-var _model: Node3D                 # modèle Blender, source des maillages (libéré après construction)
+var _model: Node3D                 # modèle Sculta, source des maillages (libéré après construction)
 var _shape: CollisionShape3D
 var held: Node3D = null            # objet porté à deux mains (carry_item.gd), ou null
 const CARRY_POS := Vector3(0.0, -0.4, -0.72)   # devant soi, à hauteur de ceinture (repère caméra)
@@ -92,7 +92,7 @@ func sit_in(car: Node3D) -> void:
 
 # ---------------------------------------------------------------- modèle
 
-## Maillage du modèle Blender (nœud nommé), prêt à être accroché.
+## Maillage du modèle Sculta (nœud nommé), prêt à être accroché.
 func _model_part(part_name: String) -> MeshInstance3D:
 	var src: MeshInstance3D = _model.find_child(part_name, true, false)
 	var mi := MeshInstance3D.new()
@@ -100,7 +100,7 @@ func _model_part(part_name: String) -> MeshInstance3D:
 	mi.mesh = src.mesh
 	return mi
 
-## Jambes de pantalon et bottes d'hiver lacées (modèle Blender), juste sous la caméra.
+## Jambes de pantalon et bottes d'hiver lacées (modèle Sculta), juste sous la caméra.
 ## Chaque jambe pend de sa hanche, qui pivote pour la marche.
 func _build_legs() -> void:
 	legs = Node3D.new()

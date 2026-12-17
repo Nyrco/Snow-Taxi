@@ -119,11 +119,12 @@ La voiture tient la route. Elle ne glisse que si on freine à fond au-dessus d'e
 - Régénérer : `blender -b -P tools/blender/build_city_kit.py -- models/city_kit.glb [dossier_apercus]`
 - Captures de la rue : `xvfb-run godot --path . -s tests/screenshot_street.gd -- <dossier>`
 
-## Le chauffeur (modèle Blender)
-- Bras et jambes modélisés dans Blender par script : `tools/blender/build_driver.py` → `models/driver.glb` (~5 000 triangles). Vêtements noirs : pantalon à revers et couture latérale, bas du manteau boutonné (on voit son ventre en baissant les yeux), manches. Bottes d'hiver en cuir à lacets croisés, semelle crantée, neige sur la pointe ; gants en cuir aux doigts repliés en prise.
+## Le chauffeur (modèle Sculta)
+- Bras et jambes modélisés avec [Sculta](https://github.com/wrong-nebula/sculta) (modeleur 3D sans interface, en Rust) par script : `tools/sculta/driver.sculta` → `models/driver.glb` (~9 300 triangles, construit en 0,2 s). Vêtements noirs : pantalon à revers et couture latérale, bas du manteau boutonné (on voit son ventre en baissant les yeux), manches. Bottes d'hiver en cuir à lacets croisés, semelle crantée, neige sur la pointe ; gants en cuir aux doigts repliés en prise.
 - En baissant les yeux, la tête se penche et l'on voit le bout de ses bottes ; elles avancent tour à tour en marchant.
 ```
-blender -b -P tools/blender/build_driver.py -- models/driver.glb [dossier_apercus]
+npx -y sculta-3d eval --strict --scene tools/sculta/driver.sculta --out models/driver.glb
+npx -y sculta-3d render --scene --view iso tools/sculta/driver.sculta -o apercu.png   # aperçu
 ```
 
 ## Le taxi (modèle Blender)
