@@ -254,19 +254,27 @@ func test_climate() -> void:
 	check(c3.effective_level(false) == 0 and c3.effective_level(true) == 3, "puissance effective selon le moteur")
 
 func test_heater_melts_windshield() -> void:
-	print("chauffage : dégivrage du pare-brise")
-	var c = SnowCover.new()
-	_run_cover(c, 60.0, false, 0.0, false)
-	var t := 0.0
-	while t < 30.0:
-		c.update(0.1, true, 0.0, false, Vector3.ZERO, 3)
-		t += 0.1
-	check(c.get_level("windshield") < 0.3, "chauffage à 3 : la neige du pare-brise fond (%.2f)" % c.get_level("windshield"))
-	check(c.get_level("left") > 0.9, "les vitres latérales ne sont pas dégivrées")
-	var c2 = SnowCover.new()
-	_run_cover(c2, 60.0, false, 0.0, false)
-	_run_cover(c2, 30.0, true, 0.0, false)
-	check(c2.get_level("windshield") > 0.9, "sans chauffage, le pare-brise reste couvert")
+	print("pare-brise sans essuie-glaces : recouvert en 20 s, plus vite en roulant")
+	for engine in [false, true]:
+		for heater in [0, 3]:
+			var c = SnowCover.new()
+			var t := 0.0
+			while t < 15.0 - 0.001:
+				c.update(0.1, engine, 0.0, false, Vector3.ZERO, heater)
+				t += 0.1
+			check(c.get_level("windshield_wiped") < 0.9, "à l'arrêt (moteur %s, chauffage %d) : pas encore couvert à 15 s (%.2f)" % [engine, heater, c.get_level("windshield_wiped")])
+			while t < 20.0 - 0.001:
+				c.update(0.1, engine, 0.0, false, Vector3.ZERO, heater)
+				t += 0.1
+			check(c.get_level("windshield_wiped") >= 0.999 and c.get_level("windshield") >= 0.999, "à l'arrêt (moteur %s, chauffage %d) : couvert à 20 s" % [engine, heater])
+	var d = SnowCover.new()
+	var t2 := 0.0
+	while d.get_level("windshield_wiped") < 1.0 and t2 < 60.0:
+		d.update(0.1, true, 13.9, false, Vector3.ZERO, 3)
+		t2 += 0.1
+	check(t2 < 9.0, "à 50 km/h sans essuie-glaces : couvert en %.1f s" % t2)
+	_run_cover(d, 3.0, true, 13.9, true)
+	check(d.get_level("windshield_wiped") < 0.1, "les essuie-glaces dégagent la zone balayée en roulant (%.2f)" % d.get_level("windshield_wiped"))
 
 func test_taximeter() -> void:
 	print("taximètre")
