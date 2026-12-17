@@ -26,10 +26,12 @@ RIDE = 0.07                 # caisse surélevée : les roues descendent de 7 cm 
 GROUND = 0.15 - RIDE        # le sol, sous les pneus (le jeu remonte la voiture d'autant, voir car.gd)
 WHEEL_R = 0.315
 WHEEL_Y = GROUND + WHEEL_R
-ARCH_Y = 0.15 + WHEEL_R     # centre des passages de roue (inchangé : la carrosserie ne bouge pas)
+# passages de roue : sommet à 0,76 m, sous l'arrondi de l'aile (0,84 m auparavant : la découpe
+# perçait le dessus de l'aile et le capot, et le pneu se voyait à travers)
+ARCH_Y = 0.425
 WHEEL_Z = 1.4
 TRACK_X = 0.775
-ARCH_R = 0.375
+ARCH_R = 0.335              # 2 cm autour du pneu à hauteur d'essieu, 5 cm au-dessus
 SILL = 0.33
 BELT = 0.95
 ROOF = 1.575

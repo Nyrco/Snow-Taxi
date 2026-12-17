@@ -14,6 +14,9 @@ const VIEWS := [   # nom, caméra, cible (repère du taxi), braquage (-1..1)
 	["w4_roue_avant_de_face", Vector3(-1.4, 0.9, -3.6), Vector3(-0.8, 0.5, -1.4), 1.0],
 	["w5_roue_avant_de_haut", Vector3(-2.0, 1.9, -2.4), Vector3(-0.8, 0.5, -1.4), -1.0],
 	["w6_taxi_avant_trois_quarts", Vector3(-3.2, 1.5, -4.6), Vector3(0, 0.7, -0.6), 0.6],
+	["w7_capot_vu_du_siege_braque_gauche", Vector3(-0.38, 1.18, -0.1), Vector3(-0.5, 0.75, -2.2), -1.0],
+	["w8_capot_vu_du_siege_braque_droite", Vector3(-0.38, 1.18, -0.1), Vector3(0.3, 0.75, -2.2), 1.0],
+	["w9_capot_de_haut_braque_droite", Vector3(0.0, 2.6, -2.0), Vector3(0.0, 0.6, -1.6), 1.0],
 ]
 
 func _initialize() -> void:
